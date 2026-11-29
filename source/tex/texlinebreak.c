@@ -1007,10 +1007,20 @@ static int tex_aux_analyze_raggedness(const line_break_properties *properties, i
     /*tex Collect some statistics. */
     halfword q = active_break_node(lmt_linebreak_state.best_bet);
     if (q) {
-        halfword min = 0;
-        halfword max = 0;
-        halfword lines = 0;
-        halfword overfull = 0;
+        /*tex
+            The last line can be overfull too, and in a single line paragraph it is the only
+            line. Its shortfall has been zeroed in |tex_aux_try_break| (last line fit) but its
+            badness is |infinite_bad + 1| when it is overfull. 
+            
+            We used to initialize |overfull| at zero but Keith/Claude ran into issues with single
+            and wide last lines so we now do the next and Mikael/Claude checked this fix quite 
+            extensively. Interesting is that all our tests didn't ran into it but Keith runs many 
+            tests on novels with various parpass setups. 
+        */
+        halfword overfull = passive_badness(q) > infinite_bad ? 1 : 0;
+        halfword min      = 0;
+        halfword max      = 0;
+        halfword lines    = 0;
         /*tex
             As there is no shortfall on the last line we can best skip it.
         */
