@@ -7775,6 +7775,7 @@ void tex_initialize_variables(void)
         ex_hyphen_char_par = '-';
         escape_char_par = '\\';
         end_line_char_par = '\r';
+        lua_line_char_par = -1;
         space_char_par = ' ';
         output_box_par = default_output_box;
         adjust_spacing_step_par = -1;

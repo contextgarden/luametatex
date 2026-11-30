@@ -1096,6 +1096,7 @@ make_lua_key(L, mainclass);\
 make_lua_key(L, make_box);\
 make_lua_key(L, margin);\
 make_lua_key(L, mark);\
+make_lua_key(L, maskmap);\
 make_lua_key(L, match);\
 make_lua_key(L, math);\
 make_lua_key(L, math_accent);\

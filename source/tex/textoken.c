@@ -1477,12 +1477,50 @@ static int tex_aux_get_next_file(void)
                 cur_chr = ' ';
                 break;
             case file_state_cmd(skip_blanks_state, end_line_cmd):
+                lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
+             // goto SWITCH; 
+                goto MOVEON; 
             case file_state_cmd(mid_line_state, comment_cmd):
             case file_state_cmd(new_line_state, comment_cmd):
             case file_state_cmd(skip_blanks_state, comment_cmd):
-                /*tex Finish line, |goto switch|. */
-                lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
-                goto SWITCH;
+                switch (lmt_input_state.cur_input.name) {
+                    case io_lua_input_code:
+                    case io_token_input_code:
+                    case io_token_eof_input_code:
+                        {
+                            halfword eol = lua_line_char_par;
+                            if (eol == -1) {
+                                eol = new_line_char_par;
+                            }
+                            if (eol < 0) { 
+                                lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
+                             // goto SWITCH; 
+                                goto MOVEON; 
+                            } else { 
+                                while (lmt_input_state.cur_input.loc <= lmt_input_state.cur_input.limit) {
+                                    cur_chr = get_unichar_from_buffer(&lmt_input_state.cur_input.loc);
+                                    if (lmt_input_state.cur_input.cattable == no_catcode_table_preset) {
+                                        cur_cmd = cur_chr == ' ' ? spacer_cmd : other_char_cmd;
+                                    } else {
+                                        cur_cmd = tex_aux_the_cat_code(cur_chr);
+                                    }
+                                    if (cur_cmd == other_char_cmd && cur_chr == eol) { 
+                                        goto SWITCH;
+                                    }
+                                }
+                            }
+                        }
+                        break;
+                 // case io_initial_input_code:
+                 // case io_tex_macro_code:
+                 // case io_file_input_code:
+                    default:
+                        /*tex Finish line, |goto switch|. */
+                        lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
+                        break;
+                }
+             // goto SWITCH; 
+                goto MOVEON; 
         # if (0) /*tex Experiment, see commented in |texequivalents.h| and |texcommands.c|. */
             case file_state_cmd(mid_line_state, comment_cmd):
                 switch (comment_mode_par) { 
@@ -1491,7 +1529,8 @@ static int tex_aux_get_next_file(void)
                       OBEY_COMMENT:
                         /*tex Finish line, |goto switch|. */
                         lmt_input_state.cur_input.loc = lmt_input_state.cur_input.limit + 1;
-                        goto SWITCH;
+                     // goto SWITCH;
+                        goto MOVEON; 
                     case 1: 
                         if (tex_aux_process_comment()) {
                             goto OBEY_COMMENT;
@@ -1570,6 +1609,7 @@ static int tex_aux_get_next_file(void)
                 break;
         }
     } else {
+      MOVEON:
         if (! io_token_input(lmt_input_state.cur_input.name)) {
             lmt_input_state.cur_input.state = new_line_state;
         }

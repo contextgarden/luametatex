@@ -530,6 +530,7 @@ typedef enum int_codes {
     no_output_box_error_code,
     new_line_char_code,
     end_line_char_code,
+    lua_line_char_code,
     language_code,
     font_code,
     hyphenation_mode_code,
@@ -636,6 +637,7 @@ typedef enum int_codes {
     default_hyphen_char_code,           /*tex value of |\hyphenchar| when a font is loaded */
     default_skew_char_code,             /*tex value of |\skewchar| when a font is loaded */
  // end_line_char_code,                 /*tex character placed at the right end of the buffer */
+ // lua_line_char_code,                 /*tex character interpreted as an end of line in a lua string */
  // new_line_char_code,                 /*tex character that prints as |print_ln| */
  // language_code,                      /*tex current language */
  // font_code,                          /*tex current font */
@@ -1558,6 +1560,7 @@ extern void tex_word_define        (int g, halfword p, halfword w);
 # define double_hyphen_demerits_par       integer_parameter(double_hyphen_demerits_code)
 # define double_penalty_mode_par          integer_parameter(double_penalty_mode_code)
 # define end_line_char_par                integer_parameter(end_line_char_code)
+# define lua_line_char_par                integer_parameter(lua_line_char_code)
 # define error_context_lines_par          integer_parameter(error_context_lines_code)
 # define error_recovery_mode_par          integer_parameter(error_recovery_mode_code)
 # define escape_char_par                  integer_parameter(escape_char_code)

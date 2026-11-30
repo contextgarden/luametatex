@@ -352,6 +352,10 @@ typedef struct mp_shape_object {
     int                        bytemapnx;
     int                        bytemapny;
     int                        bytemapnz;
+    char                      *maskmap;
+    int                        maskmapnx;
+    int                        maskmapny;
+    int                        maskmapnz;
 } mp_shape_object;
 
 typedef struct mp_start_object {
@@ -962,6 +966,7 @@ typedef enum mp_with_codes {
     mp_with_curvature_code,
     mp_with_mesh_code,
     mp_with_bytemap_code,
+    mp_with_maskmap_code,
     mp_with_nothing_code,    /* quits scanning of a with, avoids lookahead */
 } mp_with_codes;
 
@@ -1605,6 +1610,7 @@ typedef struct mp_shape_node_data {
     unsigned char              curvature;
     unsigned char              padding_1;
     short                      bytemap;
+    short                      maskmap;
     short                      mesh;
 } mp_shape_node_data;
 

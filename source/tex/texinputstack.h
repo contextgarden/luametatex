@@ -10,6 +10,8 @@
     The state of \TEX's input mechanism appears in the input stack, whose entries are records with
     six fields, called |state|, |index|, |start|, |loc|, |limit|, and |name|.
 
+    Maybe: [end|lua]_line_char_par i.e. the symbol used to separate lines when we have serialized.
+
 */
 
 typedef struct in_state_record {

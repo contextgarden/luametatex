@@ -131,7 +131,7 @@ static void texlib_aux_show_half_error(lua_State *L, int i)
 
     typedef union spindle_data {
         spindle_char c;
-        halfword      h;
+        halfword     h;
     } spindle_data;
     \stopttyping
 

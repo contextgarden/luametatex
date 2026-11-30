@@ -3826,6 +3826,19 @@ static void mplib_aux_push_bytemap(lua_State *L, struct mp_shape_object *h)
     }
 }
 
+static void mplib_aux_push_maskmap(lua_State *L, struct mp_shape_object *h)
+{
+    if (h && h->maskmap) {
+        lua_newtable(L);
+        lua_push_integer_at_key(L, width, h->maskmapnx);
+        lua_push_integer_at_key(L, height, h->maskmapny);
+        lua_push_integer_at_key(L, depth, h->maskmapnz);
+        lua_push_lstring_at_key(L, data, h->maskmap, h->maskmapnx * h->maskmapny * h->maskmapnz);
+    } else {
+        lua_pushnil(L);
+    }
+}
+
 static void mplib_aux_shape(lua_State *L, const char *s, struct mp_shape_object *h, lua_Number bendtolerance, lua_Number movetolerance)
 {
     if (lua_key_eq(s, path)) {
@@ -3858,6 +3871,8 @@ static void mplib_aux_shape(lua_State *L, const char *s, struct mp_shape_object 
         mplib_aux_push_dash(L, h);
     } else if (lua_key_eq(s, bytemap)) {
         mplib_aux_push_bytemap(L, h);
+    } else if (lua_key_eq(s, maskmap)) {
+        mplib_aux_push_maskmap(L, h);
     } else {
         lua_pushnil(L);
     }
@@ -4052,6 +4067,11 @@ static int mplib_aux_shape_table(lua_State *L, struct mp_shape_object *h, lua_Nu
     if (h->bytemap) {
         lua_push_key(bytemap);
         mplib_aux_push_bytemap(L, h);
+        lua_rawset(L, -3);
+    }
+    if (h->maskmap) {
+        lua_push_key(maskmap);
+        mplib_aux_push_maskmap(L, h);
         lua_rawset(L, -3);
     }
     return 1;

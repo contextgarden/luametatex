@@ -350,6 +350,7 @@ void tex_initialize_commands(void)
         tex_primitive(tex_command,        no_legacy,       "doublehyphendemerits",           internal_integer_cmd,   double_hyphen_demerits_code,              internal_integer_base);
         tex_primitive(luametatex_command, no_legacy,       "doublepenaltymode",              internal_integer_cmd,   double_penalty_mode_code,                 internal_integer_base);
         tex_primitive(tex_command,        no_legacy,       "endlinechar",                    internal_integer_cmd,   end_line_char_code,                       internal_integer_base);
+        tex_primitive(luametatex_command, no_legacy,       "lualinechar",                    internal_integer_cmd,   lua_line_char_code,                       internal_integer_base);
         tex_primitive(tex_command,        no_legacy,       "errorcontextlines",              internal_integer_cmd,   error_context_lines_code,                 internal_integer_base);
         tex_primitive(luametatex_command, no_legacy,       "errorrecoverymode",              internal_integer_cmd,   error_recovery_mode_code,                 internal_integer_base);
         tex_primitive(tex_command,        no_legacy,       "escapechar",                     internal_integer_cmd,   escape_char_code,                         internal_integer_base);

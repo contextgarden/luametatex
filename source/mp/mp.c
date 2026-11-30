@@ -929,6 +929,7 @@ code when we make then the same. Todo: use char for some.
 # define mp_set_curvature(A,B)  ((mp_shape_node) (A))->curvature = (unsigned char) (B)
 # define mp_set_mesh(A,B)       ((mp_shape_node) (A))->mesh = (short) (B)
 # define mp_set_bytemap(A,B)    ((mp_shape_node) (A))->bytemap = (short) (B)
+# define mp_set_maskmap(A,B)    ((mp_shape_node) (A))->maskmap = (short) (B)
 # define mp_pre_script(A)       ((mp_shape_node) (A))->pre_script
 # define mp_post_script(A)      ((mp_shape_node) (A))->post_script
 # define mp_color_model(A)      ((mp_shape_node) (A))->color_model
@@ -1752,6 +1753,10 @@ can do that, but we keep the number.
 # define graphic_bytemap_nx_val(A) (A)->bytemapnx
 # define graphic_bytemap_ny_val(A) (A)->bytemapny
 # define graphic_bytemap_nz_val(A) (A)->bytemapnz
+# define graphic_maskmap_val(A)    (A)->maskmap
+# define graphic_maskmap_nx_val(A) (A)->maskmapnx
+# define graphic_maskmap_ny_val(A) (A)->maskmapny
+# define graphic_maskmap_nz_val(A) (A)->maskmapnz
 # define graphic_miterlimit_val(A) (A)->miterlimit
 # define graphic_curvature_val(A)  (A)->curvature
 # define graphic_mesh_val(A)       (A)->mesh
@@ -9348,6 +9353,7 @@ static mp_node mp_new_shape_node(MP mp, mp_knot p, int type)
     /* */
     t->curvature = mp_default_curvature_code;
     t->bytemap = -1; /* mp_no_bytemap_signal */
+    t->maskmap = -1; /* mp_no_bytemap_signal */
     /* */
     return (mp_node) t;
 }
@@ -10139,6 +10145,9 @@ static void mp_print_edges(MP mp, mp_node h, const char *s, int nuline)
                 }
                 if (((mp_shape_node) p)->bytemap >= 0) {
                     mp_print_format(mp, " with bytemap %i", ((mp_shape_node) p)->bytemap);
+                }
+                if (((mp_shape_node) p)->maskmap >= 0) {
+                    mp_print_format(mp, " with maskmap %i", ((mp_shape_node) p)->maskmap);
                 }
                 /* */
                 mp_print_string(mp, " with pen");
@@ -14650,6 +14659,7 @@ const char *mp_cmd_mod_string(MP mp, int c, int m)
                 case mp_with_curvature_code          : return "withcurvature";
                 case mp_with_mesh_code               : return "withmesh";
                 case mp_with_bytemap_code            : return "withbytemap";
+                case mp_with_maskmap_code            : return "withmaskmap";
                 case mp_with_nothing_code            : return "withnothing";
             }
             break;
@@ -28498,6 +28508,11 @@ static void complain_invalid_with_list(MP mp, mp_with_codes t)
                 "Next time say 'withbytemap <known numeric expression>'; I'll ignore the bad\n"
                 "'with' clause and look for another.";
             break;
+        case mp_with_maskmap_code:
+            hlp =
+                "Next time say 'withmaskmap <known numeric expression>'; I'll ignore the bad\n"
+                "'with' clause and look for another.";
+            break;
         case mp_with_curvature_code:
             hlp =
                 "Next time say 'withcurvature <known numeric expression>'; I'll ignore the bad\n"
@@ -28589,6 +28604,7 @@ static void mp_scan_with_list(MP mp, mp_node p, mp_node pstop)
     int curvature = -1;
     int mesh = -1;
     int bytemap = -1;
+    int maskmap = -1;
     while (cur_cmd == mp_with_option_command) {
         /*tex
             |cur_mod| of the |with_option| (should match |cur_type|).
@@ -29014,6 +29030,21 @@ static void mp_scan_with_list(MP mp, mp_node p, mp_node pstop)
                         }
                 }
                 break;
+            case mp_with_maskmap_code:
+                switch (cur_exp_type) {
+                    case mp_known_type:
+                        {
+                            maskmap = (int) mp_round_unscaled(cur_exp_value_number);
+                            cur_exp_type = mp_vacuous_type;
+                            break;
+                        }
+                    default:
+                        {
+                            complain_invalid_with_list(mp, t);
+                            goto CONTINUE;
+                        }
+                }
+                break;
             case mp_with_nothing_code:
                 /*tex Nicer would be a generic quit scanning expression. */
                 continue;
@@ -29198,6 +29229,20 @@ static void mp_scan_with_list(MP mp, mp_node p, mp_node pstop)
                 case mp_fill_node_type:
                 case mp_stroked_node_type:
                     mp_set_bytemap(q, bytemap); /* a short */
+                    break;
+                default:
+                    break;
+            }
+            q = q->link;
+        }
+    }
+    if (maskmap >= 0 && mp_bytemap_valid_data(mp, maskmap)) {
+        mp_node q = p;
+        while (q != NULL) {
+            switch (q->type) {
+                case mp_fill_node_type:
+                case mp_stroked_node_type:
+                    mp_set_maskmap(q, maskmap); /* a short */
                     break;
                 default:
                     break;
@@ -30143,6 +30188,7 @@ static mp_edge_object_node mp_graphic_export(MP mp, mp_edge_header_node h)
                     graphic_mesh_val(tf) = p0->mesh;
                     graphic_stacking_val(tf) = p0->stacking;
                     graphic_bytemap_val(tf) = mp_bytemap_get_value(mp, p0->bytemap, &(graphic_bytemap_nx_val(tf)), &(graphic_bytemap_ny_val(tf)), &(graphic_bytemap_nz_val(tf)));
+                    graphic_maskmap_val(tf) = mp_bytemap_get_value(mp, p0->maskmap, &(graphic_maskmap_nx_val(tf)), &(graphic_maskmap_ny_val(tf)), &(graphic_maskmap_nz_val(tf)));
                     graphic_miterlimit_val(tf) = mp_number_to_double(p0->miterlimit);
                 }
                 break;
@@ -30178,6 +30224,7 @@ static mp_edge_object_node mp_graphic_export(MP mp, mp_edge_header_node h)
                     graphic_linecap_val(ts) = p0->linecap;
                     graphic_stacking_val(ts) = p0->stacking;
                     graphic_bytemap_val(ts) = mp_bytemap_get_value(mp, p0->bytemap, &(graphic_bytemap_nx_val(ts)), &(graphic_bytemap_ny_val(ts)), &(graphic_bytemap_nz_val(ts)));
+                    graphic_maskmap_val(ts) = mp_bytemap_get_value(mp, p0->maskmap, &(graphic_maskmap_nx_val(ts)), &(graphic_maskmap_ny_val(ts)), &(graphic_maskmap_nz_val(ts)));
                     graphic_dash_ptr(ts) = mp_export_dashes(mp, p0, &d_width);
                     mp_free_number(d_width);
                 }
@@ -30254,6 +30301,9 @@ void mp_graphic_toss_object(MP mp, mp_graphic_object_node p)
                 }
                 if (graphic_bytemap_val(o)) {
                     mp_memory_free(graphic_bytemap_val(o));
+                }
+                if (graphic_maskmap_val(o)) {
+                    mp_memory_free(graphic_maskmap_val(o));
                 }
                 mp_free_shape_object_node(mp, o);
             }
@@ -32698,6 +32748,7 @@ static void mp_initialize_primitives(MP mp)
     mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withcurvature",         mp_with_option_command,      mp_with_curvature_code);
     mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withmesh",              mp_with_option_command,      mp_with_mesh_code);
     mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withbytemap",           mp_with_option_command,      mp_with_bytemap_code);
+    mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withmaskmap",           mp_with_option_command,      mp_with_maskmap_code);
     mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withnothing",           mp_with_option_command,      mp_with_nothing_code);
 
     mp_primitive(mp, mp_origin_metapost,   mp_legacy_unset,    "clip",                  mp_bounds_command,           mp_start_clip_node_type);

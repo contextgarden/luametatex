@@ -5,7 +5,6 @@
 # include <luametatex.h>
 # include "utilities/auxbytemaps.h"
 # include "lmtbytemaplib.h"
-# include "lmtrenderlib.h"
 
 /*tex 
 
@@ -966,11 +965,11 @@ static int renderlib_chamfer(lua_State *L)
         return 0;
     }
 
-    int    opts_idx   = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double ink_thresh = lua_opt_field_num(L, opts_idx, "ink_thresh", 0.25);
-    double radius     = lua_opt_field_num(L, opts_idx, "radius", 12.0);
-    double max_dist   = lua_opt_field_num(L, opts_idx, "max_dist", 0.0);
-    int    as_heat    = 1;
+    int    opts_idx      = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double ink_threshold = lua_opt_field_num(L, opts_idx, "ink_threshold", 0.25);
+    double radius        = lua_opt_field_num(L, opts_idx, "radius",        12.0);
+    double max_dist      = lua_opt_field_num(L, opts_idx, "max_dist",      0.0);
+    int    as_heat       = 1;
 
     if (opts_idx) {
         lua_getfield(L, opts_idx, "heat");
@@ -985,7 +984,7 @@ static int renderlib_chamfer(lua_State *L)
     int    stride = src->nz;
     size_t n      = (size_t) w * (size_t) h;
 
-    unsigned char thresh_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_thresh)) * 255.0);
+    unsigned char threshold_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
 
     unsigned char *mask = lmt_memory_malloc(n);
     double *px_dist = lmt_memory_malloc(n * sizeof(double));
@@ -996,7 +995,7 @@ static int renderlib_chamfer(lua_State *L)
     }
 
     for (size_t i = 0; i < n; i++) {
-        mask[i] = (src->data[i * (size_t) stride] >= thresh_byte) ? 1 : 0;
+        mask[i] = (src->data[i * (size_t) stride] >= threshold_byte) ? 1 : 0;
     }
 
     if (!chamfer_px_from_mask(mask, w, h, px_dist)) {
@@ -1065,7 +1064,7 @@ static int renderlib_scorepair(lua_State *L)
     double adv1 = (bm1->advance > 0.0 && isfinite(bm1->advance)) ? bm1->advance : ((double) bm1->nx / scale);
     adv1 = lua_opt_field_num(L, opts_idx, "advance1", adv1);
 
-    double ink_thresh       = lua_opt_field_num(L, opts_idx, "ink_thresh",         0.25);
+    double ink_threshold    = lua_opt_field_num(L, opts_idx, "ink_threshold",      0.25);
     double radius_px        = lua_opt_field_num(L, opts_idx, "coupling_radius_px", lua_opt_field_num(L, opts_idx, "falloff_px", fmax(6.0, (double) h_ref * 0.14)));
     double min_gap_px       = lua_opt_field_num(L, opts_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
     double overlap_weight   = lua_opt_field_num(L, opts_idx, "overlap_weight",     500.0);
@@ -1096,7 +1095,7 @@ static int renderlib_scorepair(lua_State *L)
         }
     }
 
-    unsigned char thresh_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_thresh)) * 255.0);
+    unsigned char threshold_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
 
     int w1 = bm1->nx;
     int w2 = bm2->nx;
@@ -1141,7 +1140,7 @@ static int renderlib_scorepair(lua_State *L)
         size_t dst_row = (size_t) y * (size_t) cw;
         for (int x = 0; x < w1; x++) {
             int dx = ox1 + x;
-            if (dx >= 0 && dx < cw && bm1->data[src_row + (size_t) x * (size_t) s1] >= thresh_byte) {
+            if (dx >= 0 && dx < cw && bm1->data[src_row + (size_t) x * (size_t) s1] >= threshold_byte) {
                 mask1[dst_row + (size_t) dx] = 1;
             }
         }
@@ -1168,7 +1167,7 @@ static int renderlib_scorepair(lua_State *L)
         int first_x = -1;
         if (has_edge_depth) {
             for (int x = 0; x < w2; x++) {
-                if (bm2->data[r2 + (size_t) x * (size_t) s2] >= thresh_byte) {
+                if (bm2->data[r2 + (size_t) x * (size_t) s2] >= threshold_byte) {
                     first_x = x;
                     break;
                 }
@@ -1183,7 +1182,7 @@ static int renderlib_scorepair(lua_State *L)
 
         for (int x = 0; x <= max_x_in_row; x++) {
             unsigned char b2 = bm2->data[r2 + (size_t) x * (size_t) s2];
-            if (b2 >= thresh_byte) {
+            if (b2 >= threshold_byte) {
                 double c2 = (double) b2 / 255.0;
                 n_samples++;
                 int cx = dx2 + x - canvas_min_x;
@@ -1250,11 +1249,11 @@ static int renderlib_heatmap(lua_State *L)
         return 0;
     }
 
-    int           opts_idx    = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double        ink_thresh  = lua_opt_field_num(L, opts_idx, "ink_thresh", 0.25);
-    double        radius      = lua_opt_field_num(L, opts_idx, "radius", 12.0);
-    int           opt_h       = (int) lround(lua_opt_field_num(L, opts_idx, "target_height", 0.0));
-    unsigned char thresh_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_thresh)) * 255.0);
+    int           opts_idx       = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double        ink_threshold  = lua_opt_field_num(L, opts_idx, "ink_threshold", 0.25);
+    double        radius         = lua_opt_field_num(L, opts_idx, "radius", 12.0);
+    int           opt_h          = (int) lround(lua_opt_field_num(L, opts_idx, "target_height", 0.0));
+    unsigned char threshold_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
 
     int min_x_px = 0;
     int max_x_px = 1;
@@ -1331,7 +1330,7 @@ static int renderlib_heatmap(lua_State *L)
                     for (int x = 0; x < bm->nx; x++) {
                         int dx = ox + x;
                         if (dx >= 0 && dx < width) {
-                            if (bm->data[src_row + (size_t) x * (size_t) s] >= thresh_byte) {
+                            if (bm->data[src_row + (size_t) x * (size_t) s] >= threshold_byte) {
                                 mask[dst_row + (size_t) dx] = 1;
                             }
                         }
@@ -1462,7 +1461,7 @@ static int renderlib_scankern(lua_State *L)
     }
 
     double adv1             = lua_opt_field_num(L, opts_idx, "advance1",           (bm1->advance > 0.0 && isfinite(bm1->advance)) ? bm1->advance : ((double) bm1->nx / scale));
-    double ink_thresh       = lua_opt_field_num(L, opts_idx, "ink_thresh",         0.25);
+    double ink_threshold    = lua_opt_field_num(L, opts_idx, "ink_threshold",      0.25);
     double radius_px        = lua_opt_field_num(L, opts_idx, "coupling_radius_px", lua_opt_field_num(L, opts_idx, "falloff_px", fmax(6.0, (double) h_ref * 0.14)));
     double min_gap_px       = lua_opt_field_num(L, opts_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
     double overlap_weight   = lua_opt_field_num(L, opts_idx, "overlap_weight",     500.0);
@@ -1509,7 +1508,7 @@ static int renderlib_scankern(lua_State *L)
         }
     }
 
-    unsigned char thresh_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_thresh)) * 255.0);
+    unsigned char threshold_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
 
     int w1           = bm1->nx;
     int w2           = bm2->nx;
@@ -1553,7 +1552,7 @@ static int renderlib_scankern(lua_State *L)
         size_t dst_row = (size_t) y * (size_t) cw;
         for (int x = 0; x < w1; x++) {
             int dx = ox1 + x;
-            if (dx >= 0 && dx < cw && bm1->data[src_row + (size_t) x * (size_t) s1] >= thresh_byte) {
+            if (dx >= 0 && dx < cw && bm1->data[src_row + (size_t) x * (size_t) s1] >= threshold_byte) {
                 mask1[dst_row + (size_t) dx] = 1;
             }
         }
@@ -1575,7 +1574,7 @@ static int renderlib_scankern(lua_State *L)
         int first_x = -1;
         if (has_edge_depth) {
             for (int x = 0; x < w2; x++) {
-                if (bm2->data[r2 + (size_t) x * (size_t) s2] >= thresh_byte) {
+                if (bm2->data[r2 + (size_t) x * (size_t) s2] >= threshold_byte) {
                     first_x = x;
                     break;
                 }
@@ -1588,7 +1587,7 @@ static int renderlib_scankern(lua_State *L)
 
         for (int x = 0; x <= max_x_in_row; x++) {
             unsigned char b2 = bm2->data[r2 + (size_t) x * (size_t) s2];
-            if (b2 >= thresh_byte) {
+            if (b2 >= threshold_byte) {
                 samples[n_samples++] = (pair_sample) {
                     .x  = x,
                     .y  = y,
@@ -1686,7 +1685,7 @@ Practical Default Baseline for \type{render.protrusion(bm, opts)}:
 \startitemize
 
 \startitem
-    \type{ink_thresh = 0.25}: Pixel coverage threshold (in \type{[0.0, 1.0]}, mapped to
+    \type{ink_threshold = 0.25}: Pixel coverage threshold (in \type{[0.0, 1.0]}, mapped to
     \type{0..255}) separating inked edges from subpixel anti-aliasing fringes. Requires
     \type{invert = true} when rasterizing glyphs so ink corresponds to high byte values.
 \stopitem
@@ -1743,7 +1742,7 @@ static int renderlib_protrusion(lua_State *L)
     }
 
     int    opts_idx       = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double ink_thresh     = lua_opt_field_num(L, opts_idx, "ink_thresh",     0.25);
+    double ink_threshold  = lua_opt_field_num(L, opts_idx, "ink_threshold",  0.25);
     double deadzone       = lua_opt_field_num(L, opts_idx, "deadzone",       0.03);
     double gain           = lua_opt_field_num(L, opts_idx, "gain",           0.40);
     double max_protrusion = lua_opt_field_num(L, opts_idx, "max_protrusion", 0.07);
@@ -1761,17 +1760,16 @@ static int renderlib_protrusion(lua_State *L)
         lua_pop(L, 1);
     }
 
-    if (ink_thresh < 0.0)     { ink_thresh = 0.0; }
-    if (ink_thresh > 1.0)     { ink_thresh = 1.0; }
+    if (ink_threshold < 0.0)  { ink_threshold = 0.0; }
+    if (ink_threshold > 1.0)  { ink_threshold = 1.0; }
     if (deadzone < 0.0)       { deadzone = 0.0; }
     if (gain < 0.0)           { gain = 0.0; }
     if (max_protrusion < 0.0) { max_protrusion = 0.0; }
 
-    int thresh_byte = (int) lround(ink_thresh * 255.0);
-    int nx = bm->nx;
-    int ny = bm->ny;
-    int nz = bm->nz;
-
+    int threshold_byte = (int) lround(ink_threshold * 255.0);
+    int nx             = bm->nx;
+    int ny             = bm->ny;
+    int nz             = bm->nz;
     int *row_y     = lmt_memory_malloc((size_t) ny * sizeof(int));
     int *row_left  = lmt_memory_malloc((size_t) ny * sizeof(int));
     int *row_right = lmt_memory_malloc((size_t) ny * sizeof(int));
@@ -1805,7 +1803,7 @@ static int renderlib_protrusion(lua_State *L)
                     }
                 }
             }
-            if (v >= thresh_byte) {
+            if (v >= threshold_byte) {
                 if (l_x < 0) {
                     l_x = x;
                 }
@@ -1909,7 +1907,7 @@ Asymmetric raster expansion and compression heuristic for \type{render.expansion
 \startitemize
 
 \startitem
-    \type{ink_thresh = 0.25}: Pixel coverage threshold (in \type{[0.0, 1.0]}, mapped to
+    \type{ink_threshold = 0.25}: Pixel coverage threshold (in \type{[0.0, 1.0]}, mapped to
     \type{0..255}) separating inked pixels from background/anti-aliasing fringe. Requires
     \type{invert = true} during glyph rasterization so ink corresponds to high values.
 \stopitem
@@ -1944,33 +1942,32 @@ static int renderlib_expansion(lua_State *L)
         return 1;
     }
 
-    int    opts_idx     = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double ink_thresh   = lua_opt_field_num(L, opts_idx, "ink_thresh",   0.25);
-    double stretch_gain = lua_opt_field_num(L, opts_idx, "stretch_gain", lua_opt_field_num(L, opts_idx, "gain", 0.50));
-    double shrink_gain  = lua_opt_field_num(L, opts_idx, "shrink_gain",  stretch_gain * 0.70);
-    double min_exp      = lua_opt_field_num(L, opts_idx, "min_exp",      0.45);
-    double max_exp      = lua_opt_field_num(L, opts_idx, "max_exp",      1.00);
-    double min_comp     = lua_opt_field_num(L, opts_idx, "min_comp",     min_exp);
-    double max_comp     = lua_opt_field_num(L, opts_idx, "max_comp",     max_exp);
+    int    opts_idx      = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double ink_threshold = lua_opt_field_num(L, opts_idx, "ink_threshold", 0.25);
+    double stretch_gain  = lua_opt_field_num(L, opts_idx, "stretch_gain",  lua_opt_field_num(L, opts_idx, "gain", 0.50));
+    double shrink_gain   = lua_opt_field_num(L, opts_idx, "shrink_gain",   stretch_gain * 0.70);
+    double min_exp       = lua_opt_field_num(L, opts_idx, "min_exp",       0.45);
+    double max_exp       = lua_opt_field_num(L, opts_idx, "max_exp",       1.00);
+    double min_comp      = lua_opt_field_num(L, opts_idx, "min_comp",      min_exp);
+    double max_comp      = lua_opt_field_num(L, opts_idx, "max_comp",      max_exp);
 
-    if (ink_thresh < 0.0)   { ink_thresh = 0.0; }
-    if (ink_thresh > 1.0)   { ink_thresh = 1.0; }
-    if (stretch_gain < 0.0) { stretch_gain = 0.0; }
-    if (shrink_gain < 0.0)  { shrink_gain = 0.0; }
-    if (min_exp < 0.0)      { min_exp = 0.0; }
-    if (max_exp < min_exp)  { max_exp = min_exp; }
-    if (min_comp < 0.0)     { min_comp = 0.0; }
-    if (max_comp < min_comp){ max_comp = min_comp; }
+    if (ink_threshold < 0.0) { ink_threshold = 0.0; }
+    if (ink_threshold > 1.0) { ink_threshold = 1.0; }
+    if (stretch_gain < 0.0)  { stretch_gain = 0.0; }
+    if (shrink_gain < 0.0)   { shrink_gain = 0.0; }
+    if (min_exp < 0.0)       { min_exp = 0.0; }
+    if (max_exp < min_exp)   { max_exp = min_exp; }
+    if (min_comp < 0.0)      { min_comp = 0.0; }
+    if (max_comp < min_comp) { max_comp = min_comp; }
 
-    int thresh_byte = (int) lround(ink_thresh * 255.0);
-    int nx = bm->nx;
-    int ny = bm->ny;
-    int nz = bm->nz;
-
-    int       active_rows = 0;
-    int       g_min_x     = nx;
-    int       g_max_x     = -1;
-    long long ink_pixels  = 0;
+    int       threshold_byte = (int) lround(ink_threshold * 255.0);
+    int       nx             = bm->nx;
+    int       ny             = bm->ny;
+    int       nz             = bm->nz;
+    int       active_rows    = 0;
+    int       g_min_x        = nx;
+    int       g_max_x        = -1;
+    long long ink_pixels     = 0;
 
     for (int y = 0; y < ny; y++) {
         int l_x = -1;
@@ -1990,7 +1987,7 @@ static int renderlib_expansion(lua_State *L)
                     }
                 }
             }
-            if (v >= thresh_byte) {
+            if (v >= threshold_byte) {
                 if (l_x < 0) { l_x = x; }
                 r_x = x;
                 ink_pixels++;

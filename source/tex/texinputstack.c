@@ -1161,6 +1161,7 @@ void tex_tex_string_start(int iotype, int cattable)
     {
         int len;
         char *str = tex_take_string(&len);
+     // printf("\n-- begin -----\n%s\n-- end -------\n",str);
         lmt_cstring_store(str, len, tex_valid_catcode_table(cattable) ? cattable : cat_code_table_par);
         tex_begin_file_reading();
         lmt_input_state.input_line = 0;
@@ -1170,7 +1171,6 @@ void tex_tex_string_start(int iotype, int cattable)
         lmt_cstring_start();
     }
 }
-
 
 void tex_lua_string_start(void)
 {
