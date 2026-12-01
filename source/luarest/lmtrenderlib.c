@@ -1926,6 +1926,13 @@ Asymmetric raster expansion and compression heuristic for \type{render.expansion
     factor independently so both vectors stay in a predictable range.
 \stopitem
 
+\startitem
+    \type{xheight = 0}: When set (in font units, for a bitmap rendered with \type{max_height}
+    and \type{max_depth} so that all glyphs share a scale), \type{gap} reports the narrowest
+    inner white run per row in the middle half of the x-height band, averaged and in font
+    units. Counters close up first when shrinking; zero means that there is no inner gap.
+\stopitem
+
 \stopitemize
 
 */
@@ -1934,11 +1941,12 @@ static int renderlib_expansion(lua_State *L)
 {
     bytemap_data *bm = bytemaplib_valid(L, 1);
     if (! bm || ! bm->data || ! bytemap_okay(bm->nx, bm->ny, bm->nz)) {
-        lua_createtable(L, 0, 4);
+        lua_createtable(L, 0, 5);
         lua_pushnumber(L, 1.0); lua_setfield(L, -2, "expansion");
         lua_pushnumber(L, 1.0); lua_setfield(L, -2, "compression");
         lua_pushnumber(L, 0.0); lua_setfield(L, -2, "fill_ratio");
         lua_pushnumber(L, 0.0); lua_setfield(L, -2, "aspect_ratio");
+        lua_pushnumber(L, 0.0); lua_setfield(L, -2, "gap");
         return 1;
     }
 
@@ -1950,6 +1958,18 @@ static int renderlib_expansion(lua_State *L)
     double max_exp       = lua_opt_field_num(L, opts_idx, "max_exp",       1.00);
     double min_comp      = lua_opt_field_num(L, opts_idx, "min_comp",      min_exp);
     double max_comp      = lua_opt_field_num(L, opts_idx, "max_comp",      max_exp);
+    double xheight       = lua_opt_field_num(L, opts_idx, "xheight",       0.0);
+
+    int flip_y = 1;
+    if (opts_idx) {
+        lua_getfield(L, opts_idx, "flip_y");
+        if (lua_type(L, -1) == LUA_TBOOLEAN) {
+            flip_y = lua_toboolean(L, -1);
+        } else if (lua_type(L, -1) == LUA_TNUMBER) {
+            flip_y = lmt_tointeger(L, -1) != 0;
+        }
+        lua_pop(L, 1);
+    }
 
     if (ink_threshold < 0.0) { ink_threshold = 0.0; }
     if (ink_threshold > 1.0) { ink_threshold = 1.0; }
@@ -1968,11 +1988,21 @@ static int renderlib_expansion(lua_State *L)
     int       g_min_x        = nx;
     int       g_max_x        = -1;
     long long ink_pixels     = 0;
+    long long gap_pixels     = 0;
+    int       gap_rows       = 0;
 
     for (int y = 0; y < ny; y++) {
-        int l_x = -1;
-        int r_x = -1;
+        int l_x     = -1;
+        int r_x     = -1;
+        int row_gap = 0;
+        int in_band = 0;
         const unsigned char *row_ptr = bm->data + ((size_t) y * (size_t) nx * (size_t) nz);
+
+        if (xheight > 0.0 && bm->scale > 0.0) {
+            /* the baseline is at row oy, so this is the height of the row in font units */
+            double u = (flip_y ? ((double) bm->oy - y - 0.5) : (y + 0.5 - (double) bm->oy)) / bm->scale;
+            in_band = u >= 0.25 * xheight && u <= 0.75 * xheight;
+        }
 
         for (int x = 0; x < nx; x++) {
             int v;
@@ -1989,6 +2019,9 @@ static int renderlib_expansion(lua_State *L)
             }
             if (v >= threshold_byte) {
                 if (l_x < 0) { l_x = x; }
+                if (in_band && r_x >= 0 && x - r_x > 1 && (row_gap == 0 || x - r_x - 1 < row_gap)) {
+                    row_gap = x - r_x - 1;
+                }
                 r_x = x;
                 ink_pixels++;
             }
@@ -1999,7 +2032,13 @@ static int renderlib_expansion(lua_State *L)
             if (l_x < g_min_x) { g_min_x = l_x; }
             if (r_x > g_max_x) { g_max_x = r_x; }
         }
+        if (row_gap > 0) {
+            gap_pixels += row_gap;
+            gap_rows++;
+        }
     }
+
+    double gap = (gap_rows > 0) ? ((double) gap_pixels / (double) gap_rows / bm->scale) : 0.0;
 
     double expansion    = max_exp;
     double compression  = max_comp;
@@ -2025,11 +2064,176 @@ static int renderlib_expansion(lua_State *L)
         if (compression > max_comp)  { compression = max_comp; }
     }
 
-    lua_createtable(L, 0, 4);
+    lua_createtable(L, 0, 5);
     lua_pushnumber(L, expansion);    lua_setfield(L, -2, "expansion");
     lua_pushnumber(L, compression);  lua_setfield(L, -2, "compression");
     lua_pushnumber(L, fill_ratio);   lua_setfield(L, -2, "fill_ratio");
     lua_pushnumber(L, aspect_ratio); lua_setfield(L, -2, "aspect_ratio");
+    lua_pushnumber(L, gap);          lua_setfield(L, -2, "gap");
+    return 1;
+}
+
+/*tex
+
+Shape properties for \type{render.outline(glyph, opts)}, taken from the outline itself and not
+from a bitmap: the share of the outline length that is curved and the share that runs nearly
+horizontal. Round shapes show stretching most, while in a mostly horizontal shape (a dash) it
+hardly shows. Open subpaths are closed as when rendering.
+
+\startitemize
+
+\startitem
+    \type{curve_threshold = 0.08}: A cubic counts as curved when one of its control points is
+    further from the chord than this fraction of the chord length. Some fonts draw straight
+    strokes as cubics.
+\stopitem
+
+\startitem
+    \type{horizontal_slope = 0.268}: A piece counts as horizontal when its rise is at most this
+    fraction of its run (15 degrees).
+\stopitem
+
+\startitem
+    \type{steps = 12}: Cubics are flattened in this many pieces, as in \type{render.glyph}.
+\stopitem
+
+\stopitemize
+
+*/
+
+typedef struct outline_shares {
+    double total;
+    double curved;
+    double horizontal;
+    double slope;
+} outline_shares;
+
+static void outline_add_piece(outline_shares *s, double x0, double y0, double x1, double y1, int curved)
+{
+    double dx     = x1 - x0;
+    double dy     = y1 - y0;
+    double length = sqrt(dx * dx + dy * dy);
+    s->total += length;
+    if (curved) {
+        s->curved += length;
+    }
+    if (fabs(dy) <= s->slope * fabs(dx)) {
+        s->horizontal += length;
+    }
+}
+
+static int renderlib_outline(lua_State *L)
+{
+    if (lua_type(L, 1) != LUA_TTABLE) {
+        return 0;
+    }
+
+    int    opts_idx  = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double threshold = lua_opt_field_num(L, opts_idx, "curve_threshold",  0.08);
+    double slope     = lua_opt_field_num(L, opts_idx, "horizontal_slope", 0.268);
+    int    steps     = (int) lua_opt_field_num(L, opts_idx, "steps",      12);
+
+    if (threshold < 0.0) { threshold = 0.0; }
+    if (slope < 0.0)     { slope = 0.0; }
+    if (steps < 1)       { steps = 1; }
+
+    outline_shares shares = {
+        .total      = 0.0,
+        .curved     = 0.0,
+        .horizontal = 0.0,
+        .slope      = slope,
+    };
+
+    double cur_x       = 0.0;
+    double cur_y       = 0.0;
+    double start_x     = 0.0;
+    double start_y     = 0.0;
+    int    has_subpath = 0;
+
+    lua_getfield(L, 1, "segments");
+    if (lua_type(L, -1) == LUA_TTABLE) {
+        int seg_idx = lua_gettop(L);
+        int n_cmds  = (int) lua_rawlen(L, seg_idx);
+        for (int i = 1; i <= n_cmds; i++) {
+            lua_rawgeti(L, seg_idx, i);
+            if (lua_type(L, -1) == LUA_TTABLE) {
+                int cmd_idx = lua_gettop(L);
+                int len     = (int) lua_rawlen(L, cmd_idx);
+                if (len >= 1) {
+                    lua_rawgeti(L, cmd_idx, len);
+                    const char *op = (lua_type(L, -1) == LUA_TSTRING) ? lua_tostring(L, -1) : NULL;
+                    if (op && strcmp(op, "m") == 0 && len >= 3) {
+                        if (has_subpath) {
+                            outline_add_piece(&shares, cur_x, cur_y, start_x, start_y, 0);
+                        }
+                        cur_x       = lua_table_num(L, cmd_idx, 1, 0.0);
+                        cur_y       = lua_table_num(L, cmd_idx, 2, 0.0);
+                        start_x     = cur_x;
+                        start_y     = cur_y;
+                        has_subpath = 1;
+                    } else if (op && strcmp(op, "l") == 0 && len >= 3) {
+                        if (! has_subpath) {
+                            start_x     = cur_x;
+                            start_y     = cur_y;
+                            has_subpath = 1;
+                        }
+                        double nx = lua_table_num(L, cmd_idx, 1, 0.0);
+                        double ny = lua_table_num(L, cmd_idx, 2, 0.0);
+                        outline_add_piece(&shares, cur_x, cur_y, nx, ny, 0);
+                        cur_x = nx;
+                        cur_y = ny;
+                    } else if (op && strcmp(op, "c") == 0 && len >= 7) {
+                        if (! has_subpath) {
+                            start_x     = cur_x;
+                            start_y     = cur_y;
+                            has_subpath = 1;
+                        }
+                        double x1 = lua_table_num(L, cmd_idx, 1, 0.0);
+                        double y1 = lua_table_num(L, cmd_idx, 2, 0.0);
+                        double x2 = lua_table_num(L, cmd_idx, 3, 0.0);
+                        double y2 = lua_table_num(L, cmd_idx, 4, 0.0);
+                        double ex = lua_table_num(L, cmd_idx, 5, 0.0);
+                        double ey = lua_table_num(L, cmd_idx, 6, 0.0);
+                        /* a cubic with its control points close to the chord is a straight stroke */
+                        double cx     = ex - cur_x;
+                        double cy     = ey - cur_y;
+                        double chord  = cx * cx + cy * cy;
+                        double d1     = fabs((x1 - cur_x) * cy - (y1 - cur_y) * cx);
+                        double d2     = fabs((x2 - cur_x) * cy - (y2 - cur_y) * cx);
+                        int    curved = chord > 0.0 && fmax(d1, d2) > threshold * chord;
+                        double px     = cur_x;
+                        double py     = cur_y;
+                        for (int j = 1; j <= steps; j++) {
+                            double nx, ny;
+                            cubic_bezier_pt(cur_x, cur_y, x1, y1, x2, y2, ex, ey, (double) j / (double) steps, &nx, &ny);
+                            outline_add_piece(&shares, px, py, nx, ny, curved);
+                            px = nx;
+                            py = ny;
+                        }
+                        cur_x = ex;
+                        cur_y = ey;
+                    } else if (op && strcmp(op, "close") == 0) {
+                        if (has_subpath) {
+                            outline_add_piece(&shares, cur_x, cur_y, start_x, start_y, 0);
+                        }
+                        cur_x       = start_x;
+                        cur_y       = start_y;
+                        has_subpath = 0;
+                    }
+                    lua_pop(L, 1); /* op */
+                }
+            }
+            lua_pop(L, 1); /* cmd table */
+        }
+        if (has_subpath) {
+            outline_add_piece(&shares, cur_x, cur_y, start_x, start_y, 0);
+        }
+    }
+    lua_pop(L, 1); /* segments */
+
+    lua_createtable(L, 0, 2);
+    lua_pushnumber(L, shares.total > 0.0 ? shares.curved     / shares.total : 0.0); lua_setfield(L, -2, "curved");
+    lua_pushnumber(L, shares.total > 0.0 ? shares.horizontal / shares.total : 0.0); lua_setfield(L, -2, "horizontal");
     return 1;
 }
 
@@ -2041,6 +2245,7 @@ static struct luaL_Reg renderlib_function_list[] = {
     { "scankern",   renderlib_scankern   },
     { "protrusion", renderlib_protrusion },
     { "expansion",  renderlib_expansion  },
+    { "outline",    renderlib_outline    },
     { NULL,         NULL                 },
 };
 
