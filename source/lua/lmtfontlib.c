@@ -236,19 +236,20 @@ static void fontlib_aux_store_math_kerns(lua_State *L, int index, charinfo *co, 
 
 static int fontlib_gettextcharacterfields(lua_State *L)
 {
-    lua_createtable(L, 12, 0);
-    lua_push_key_at_index(L, tag,              1);
-    lua_push_key_at_index(L, callback,         2);
-    lua_push_key_at_index(L, width,            3);
-    lua_push_key_at_index(L, height,           4);
-    lua_push_key_at_index(L, depth,            5);
-    lua_push_key_at_index(L, italic,           6);
-    lua_push_key_at_index(L, expansion,        7);
-    lua_push_key_at_index(L, compression,      8);
-    lua_push_key_at_index(L, leftprotrusion,   9);
-    lua_push_key_at_index(L, rightprotrusion, 10);
-    lua_push_key_at_index(L, kerns,           11); /* table */   
-    lua_push_key_at_index(L, ligatures,       12); /* table */   
+    lua_createtable(L, 13, 0);
+    lua_push_key_at_index(L, tag,                1);
+    lua_push_key_at_index(L, callback,           2);
+    lua_push_key_at_index(L, width,              3);
+    lua_push_key_at_index(L, height,             4);
+    lua_push_key_at_index(L, depth,              5);
+    lua_push_key_at_index(L, italic,             6);
+    lua_push_key_at_index(L, expansion,          7);
+    lua_push_key_at_index(L, compression,        8);
+    lua_push_key_at_index(L, leftprotrusion,     9);
+    lua_push_key_at_index(L, rightprotrusion,   10);
+    lua_push_key_at_index(L, kerns,             11); /* table */   
+    lua_push_key_at_index(L, ligatures,         12); /* table */   
+    lua_push_key_at_index(L, hangingprotrusion, 13);
     return 1;
 }
 
@@ -317,6 +318,11 @@ static void fontlib_aux_font_char_from_lua(lua_State *L, halfword f, int i, int 
         if (target) { 
             set_font_text_control(f, text_control_right_protrusion);
             set_charinfo_rightprotrusion(co, target);
+        }
+        set_numeric_field_by_index(target, hangingprotrusion, 0);
+        if (target) { 
+            set_font_text_control(f, text_control_hanging_protrusion);
+            set_charinfo_hangingprotrusion(co, target);
         }
         if (has_math) {
             const char *starget;
@@ -828,6 +834,11 @@ static void lmt_quality_from_lua(lua_State *L, int f)
                         if (target) { 
                             set_font_text_control(f, text_control_right_protrusion);
                             set_charinfo_rightprotrusion(co, target);
+                        }
+                        set_numeric_field_by_index(target, hangingprotrusion, 0);
+                        if (target) { 
+                            set_font_text_control(f, text_control_hanging_protrusion);
+                            set_charinfo_hangingprotrusion(co, target);
                         }
                         set_charinfo_tag(co, protrusion_tag);
                     }

@@ -164,6 +164,7 @@ typedef struct charinfo {
     scaled        compression;
     scaled        leftprotrusion;
     scaled        rightprotrusion;
+    scaled        hangingprotrusion; /* fills the padding before the pointers */
     /*tex
         The tag and remainder are used in a \TFM\ file for signaling ligatures. They are also used 
         for math extensions in traditional \TEX\ fonts. We used to pack the tag and remainder
@@ -350,6 +351,7 @@ typedef enum text_control_codes {
     text_control_expansion          = 0x0200,
     text_control_left_protrusion    = 0x0400,
     text_control_right_protrusion   = 0x0800,
+    text_control_hanging_protrusion = 0x1000,
 } text_control_codes;
 
 # define has_font_text_control(f,c)  ((font_textcontrol(f) & c) == c)
@@ -541,6 +543,7 @@ typedef enum char_tag_codes {
 # define set_charinfo_compression(ci,val)                  ci->compression = val;
 # define set_charinfo_leftprotrusion(ci,val)               ci->leftprotrusion = val;
 # define set_charinfo_rightprotrusion(ci,val)              ci->rightprotrusion = val;
+# define set_charinfo_hangingprotrusion(ci,val)            ci->hangingprotrusion = val;
 
 # define set_charinfo_tag(ci,val)                          ci->tag |= val;
 # define set_charinfo_next(ci,val)                         if (ci->math) { ci->math->next = val; }
@@ -659,6 +662,7 @@ extern scaled    tex_char_width_italic_from_glyph       (halfword g); /* x/y sca
 extern scaledwhd tex_char_whd_from_glyph                (halfword g); /* x/y scaled */
 extern scaled    tex_char_left_protrusion_from_glyph    (halfword g); /* x/y scaled */
 extern scaled    tex_char_right_protrusion_from_glyph   (halfword g); /* x/y scaled */
+extern scaled    tex_char_hanging_protrusion_from_glyph (halfword g); /* x/y scaled */
 extern scaledkrn tex_char_corner_kerns_from_glyph       (halfword g); /* x/y scaled */
                                                        
 extern int       tex_valid_kern                         (halfword left, halfword right);            /* returns kern */
@@ -718,11 +722,19 @@ typedef enum adjust_spacing_modes {
 # define adjust_spacing_with_kerns(a) ((a) == adjust_spacing_full      || (a) == adjust_spacing_full_glue)
 # define adjust_spacing_with_glue(a)  ((a) == adjust_spacing_full_glue || (a) == adjust_spacing_font_glue)
 
+/*tex
+    Protrusion serves two purposes: optimizing the visual edge (the left and right codes) and
+    hanging punctuation (the hanging code, which applies to both sides). The parameter is a
+    bitset; when the full bit is set a hanging code overloads the left and right codes.
+*/
+
 typedef enum protrude_chars_modes {
-    protrude_chars_off,
-    protrude_chars_unused,
-    protrude_chars_normal,
-    protrude_chars_advanced,
+    protrude_chars_off      = 0x00,
+    protrude_chars_left     = 0x01, /* left codes  */
+    protrude_chars_right    = 0x02, /* right codes */
+    protrude_chars_full     = 0x04, /* hanging codes, when set, instead of left and right codes */
+    protrude_chars_advanced = 0x08, /* also deal with r2l (experimental) */
+    protrude_chars_all      = 0x0F,
 } protrude_chars_modes;
 
 /*

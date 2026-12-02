@@ -2338,6 +2338,14 @@ scaled tex_char_right_protrusion_from_glyph(halfword g)
     return ci ? tex_aux_glyph_x_scaled(g, ci->rightprotrusion + tex_aux_glyph_weight_done(g)) : 0;
 }
 
+/*tex Zero when there is no hanging code, so that the left or right code can be used instead. */
+
+scaled tex_char_hanging_protrusion_from_glyph(halfword g)
+{
+    charinfo *ci = tex_aux_quality_char_info(glyph_font(g), glyph_character(g));
+    return ci && ci->hangingprotrusion ? tex_aux_glyph_x_scaled(g, ci->hangingprotrusion + tex_aux_glyph_weight_done(g)) : 0;
+}
+
 // halfword tex_char_options_from_glyph(halfword g)
 // {
 //     charinfo *ci = tex_aux_char_info(glyph_font(g), glyph_character(g));

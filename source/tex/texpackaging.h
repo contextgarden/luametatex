@@ -130,7 +130,7 @@ extern scaled    tex_char_shrink           (halfword p);
 /*     void      tex_get_char_expansion    (halfword p, halfword *stretch, halfword *shrink); */ /* no gain */
 extern scaled    tex_kern_stretch          (halfword p);
 extern scaled    tex_kern_shrink           (halfword p);
-extern scaled    tex_char_protrusion       (halfword p, int side);
+extern scaled    tex_char_protrusion       (halfword p, int side, int mode);
 /*     void      tex_kern_protrusion       (halfword p, int side, halfword *stretch, halfword *shrink); */
                                            
 extern scaled    tex_left_marginkern       (halfword p, int strict);

@@ -1897,7 +1897,7 @@ halfword tex_default_fitness_classes(void) {
     return n;
 }
 
-static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, halfword current, scaled *shortfall)
+static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, halfword current, scaled *shortfall, int mode)
 {
     // if (line_break_dir == dir_righttoleft) {
     //     /*tex Not now, we need to keep more track. */
@@ -1927,7 +1927,7 @@ static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, 
             other = tex_aux_find_protchar_right(left, other);
         }
         if (other && node_type(other) == glyph_node) {
-            *shortfall += tex_char_protrusion(other, right_margin_kern_subtype);
+            *shortfall += tex_char_protrusion(other, right_margin_kern_subtype, mode);
         }
         /*tex now the left margin */
         if (left && node_type(left) == disc_node && disc_post_break_head(left)) {
@@ -1937,7 +1937,7 @@ static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, 
             other = tex_aux_find_protchar_left(left, 1);
         }
         if (other && node_type(other) == glyph_node) {
-            *shortfall += tex_char_protrusion(other, left_margin_kern_subtype);
+            *shortfall += tex_char_protrusion(other, left_margin_kern_subtype, mode);
         }
     // }
 }
@@ -3122,7 +3122,7 @@ static scaled tex_aux_try_break(
         }
         shortfall -= lmt_linebreak_state.internal_right_box_width;
         if (properties->protrude_chars) {
-            tex_check_protrusion_shortfall(current, first_p, cur_p, &shortfall);
+            tex_check_protrusion_shortfall(current, first_p, cur_p, &shortfall, properties->protrude_chars);
         }
         /*tex
             The only reason why we have a shared ratio is that we need to calculate the shortfall
@@ -6829,7 +6829,7 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
             q = r;
         }
         if (q != temp_head && properties->protrude_chars) {
-            if (line_break_dir == dir_righttoleft && properties->protrude_chars == protrude_chars_advanced) {
+            if (line_break_dir == dir_righttoleft && (properties->protrude_chars & protrude_chars_advanced)) {
                 halfword p = q;
                 halfword l = null;
                 /*tex Backtrack over the last zero glues and dirs. */
@@ -6886,7 +6886,7 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
               DONE2:
                 /*tex Time for action. */
                 if (l && p) {
-                    scaled w = tex_char_protrusion(l, right_margin_kern_subtype);
+                    scaled w = tex_char_protrusion(l, right_margin_kern_subtype, properties->protrude_chars);
                     halfword k = tex_new_kern_node(-w, right_margin_kern_subtype);
                     tex_attach_attribute_list_copy(k, l);
                     tex_couple_nodes(p, k);
@@ -6904,7 +6904,7 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
                 }
                 ptmp = p;
                 p = tex_aux_find_protchar_right(node_next(temp_head), p);
-                w = tex_char_protrusion(p, right_margin_kern_subtype);
+                w = tex_char_protrusion(p, right_margin_kern_subtype, properties->protrude_chars);
                 if (w && lmt_packaging_state.last_rightmost_char) {
                     /*tex we have found a marginal kern, append it after |ptmp| */
                     halfword k = tex_new_kern_node(-w, right_margin_kern_subtype);
@@ -6958,9 +6958,9 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
             At this point |q| is the leftmost node; all discardable nodes have been discarded.
         */
         if (properties->protrude_chars) {
-            if (line_break_dir == dir_righttoleft && properties->protrude_chars == protrude_chars_advanced) {
+            if (line_break_dir == dir_righttoleft && (properties->protrude_chars & protrude_chars_advanced)) {
                 halfword p = tex_aux_find_protchar_left(q, 0);
-                scaled w = tex_char_protrusion(p, left_margin_kern_subtype);
+                scaled w = tex_char_protrusion(p, left_margin_kern_subtype, properties->protrude_chars);
                 if (w && lmt_packaging_state.last_leftmost_char) {
                     halfword k = tex_new_kern_node(-w, left_margin_kern_subtype);
                     tex_attach_attribute_list_copy(k, p);
@@ -6969,7 +6969,7 @@ static void tex_aux_post_line_break(const line_break_properties *properties, hal
                 }
             } else {
                 halfword p = tex_aux_find_protchar_left(q, 0);
-                scaled w = tex_char_protrusion(p, left_margin_kern_subtype);
+                scaled w = tex_char_protrusion(p, left_margin_kern_subtype, properties->protrude_chars);
                 if (w && lmt_packaging_state.last_leftmost_char) {
                     halfword k = tex_new_kern_node(-w, left_margin_kern_subtype);
                     tex_attach_attribute_list_copy(k, p);

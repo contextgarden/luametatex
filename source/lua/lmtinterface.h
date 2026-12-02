@@ -933,6 +933,7 @@ make_lua_key(L, h);\
 make_lua_key(L, halign);\
 make_lua_key(L, hangafter);\
 make_lua_key(L, hangindent);\
+make_lua_key(L, hangingprotrusion);\
 make_lua_key(L, hbox);\
 make_lua_key(L, hdelimiter);\
 make_lua_key(L, head);\

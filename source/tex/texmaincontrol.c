@@ -6874,8 +6874,8 @@ void tex_assign_internal_integer_value(int a, halfword p, int val)
             if (val < protrude_chars_off) {
                 val = protrude_chars_off;
             }
-            else if (val > protrude_chars_advanced) {
-                val = protrude_chars_advanced;
+            else if (val > protrude_chars_all) {
+                val = protrude_chars_all;
             }
             goto DEFINE; /* par property */
         case glyph_options_code:

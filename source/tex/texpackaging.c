@@ -1219,11 +1219,13 @@ scaled tex_right_marginkern(halfword p, int strict)
 /*tex
 
     Character protrusion is something we inherited from \PDFTEX\ and the next helper calculates
-    the extend. Is this |last_*_char| logic still valid?
+    the extend. Is this |last_*_char| logic still valid? The mode is the |\protrudechars| bitset:
+    a hanging code (full) comes first, otherwise the left or right code when that side is
+    enabled.
 
 */
 
-scaled tex_char_protrusion(halfword p, int side)
+scaled tex_char_protrusion(halfword p, int side, int mode)
 {
     if (side == left_margin_kern_subtype) {
         lmt_packaging_state.last_leftmost_char = null;
@@ -1232,12 +1234,15 @@ scaled tex_char_protrusion(halfword p, int side)
     }
     if (! p || node_type(p) != glyph_node || tex_has_glyph_option(p, glyph_option_no_protrusion)) {
         return 0;
-    } else if (side == left_margin_kern_subtype) {
-        lmt_packaging_state.last_leftmost_char = p;
-        return tex_char_left_protrusion_from_glyph(p);
     } else {
-        lmt_packaging_state.last_rightmost_char = p;
-        return tex_char_right_protrusion_from_glyph(p);
+        scaled hanging = (mode & protrude_chars_full) ? tex_char_hanging_protrusion_from_glyph(p) : 0;
+        if (side == left_margin_kern_subtype) {
+            lmt_packaging_state.last_leftmost_char = p;
+            return hanging ? hanging : (mode & protrude_chars_left) ? tex_char_left_protrusion_from_glyph(p) : 0;
+        } else {
+            lmt_packaging_state.last_rightmost_char = p;
+            return hanging ? hanging : (mode & protrude_chars_right) ? tex_char_right_protrusion_from_glyph(p) : 0;
+        }
     }
 }
 
