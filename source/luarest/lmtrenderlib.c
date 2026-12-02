@@ -187,7 +187,13 @@ typedef struct glyph_scratch {
     size_t      cap_hits;
 } glyph_scratch;
 
-static inline void glyph_to_pixel(const glyph_mapper *m, double x, double y, double *px, double *py)
+static inline void glyph_to_pixel(
+    const glyph_mapper *m, 
+    double              x, 
+    double              y, 
+    double              *px, 
+    double              *py
+)
 {
     double sx = x + m->xoff;
     double sy = y + m->yoff;
@@ -404,7 +410,8 @@ static void build_mapper(
     double                   bb_lly,
     double                   bb_urx,
     double                   bb_ury,
-    glyph_mapper            *m)
+    glyph_mapper            *m
+)
 {
     m->padding = opts->padding < 0 ? 0 : opts->padding;
     m->flip_y  = opts->flip_y;
@@ -462,7 +469,8 @@ static int collect_glyph_segments(
     int                 seg_tbl_idx,
     const glyph_mapper *m,
     int                 steps,
-    glyph_scratch      *s)
+    glyph_scratch      *s
+)
 {
     if (lua_type(L, seg_tbl_idx) != LUA_TTABLE) {
         return 1;
@@ -484,71 +492,73 @@ static int collect_glyph_segments(
             if (len >= 1) {
                 lua_rawgeti(L, cmd_idx, len);
                 const char *op = (lua_type(L, -1) == LUA_TSTRING) ? lua_tostring(L, -1) : NULL;
-                if (op && strcmp(op, "m") == 0 && len >= 3) {
-                    if (has_subpath && has_start && (cur_x != start_x || cur_y != start_y)) {
-                        if (!glyph_push_edge(s, cur_x, cur_y, start_x, start_y)) {
-                            lua_pop(L, 2);
-                            return 0;
+                if lmt_likely(op) {
+                    if (strcmp(op, "m") == 0 && len >= 3) {
+                        if (has_subpath && has_start && (cur_x != start_x || cur_y != start_y)) {
+                            if (!glyph_push_edge(s, cur_x, cur_y, start_x, start_y)) {
+                                lua_pop(L, 2);
+                                return 0;
+                            }
                         }
-                    }
-                    glyph_to_pixel(m, lua_table_num(L, cmd_idx, 1, 0.0), lua_table_num(L, cmd_idx, 2, 0.0), &cur_x, &cur_y);
-                    start_x     = cur_x;
-                    start_y     = cur_y;
-                    has_start   = 1;
-                    has_subpath = 1;
-                } else if (op && strcmp(op, "l") == 0 && len >= 3) {
-                    if (! has_subpath) {
+                        glyph_to_pixel(m, lua_table_num(L, cmd_idx, 1, 0.0), lua_table_num(L, cmd_idx, 2, 0.0), &cur_x, &cur_y);
                         start_x     = cur_x;
                         start_y     = cur_y;
                         has_start   = 1;
                         has_subpath = 1;
-                    }
-                    double nx, ny;
-                    glyph_to_pixel(m, lua_table_num(L, cmd_idx, 1, 0.0), lua_table_num(L, cmd_idx, 2, 0.0), &nx, &ny);
-                    if (! glyph_push_edge(s, cur_x, cur_y, nx, ny)) {
-                        lua_pop(L, 2);
-                        return 0;
-                    }
-                    cur_x = nx;
-                    cur_y = ny;
-                } else if (op && strcmp(op, "c") == 0 && len >= 7) {
-                    if (! has_subpath) {
-                        start_x     = cur_x;
-                        start_y     = cur_y;
-                        has_start   = 1;
-                        has_subpath = 1;
-                    }
-                    double x1, y1, x2, y2, ex, ey;
-                    glyph_to_pixel(m, lua_table_num(L, cmd_idx, 1, 0.0), lua_table_num(L, cmd_idx, 2, 0.0), &x1, &y1);
-                    glyph_to_pixel(m, lua_table_num(L, cmd_idx, 3, 0.0), lua_table_num(L, cmd_idx, 4, 0.0), &x2, &y2);
-                    glyph_to_pixel(m, lua_table_num(L, cmd_idx, 5, 0.0), lua_table_num(L, cmd_idx, 6, 0.0), &ex, &ey);
-                    double sx = cur_x; 
-                    double sy = cur_y;
-                    double px = sx;
-                    double py = sy;
-                    for (int j = 1; j <= steps; j++) {
-                        double t = (double) j / (double) steps;
+                    } else if (strcmp(op, "l") == 0 && len >= 3) {
+                        if (! has_subpath) {
+                            start_x     = cur_x;
+                            start_y     = cur_y;
+                            has_start   = 1;
+                            has_subpath = 1;
+                        }
                         double nx, ny;
-                        cubic_bezier_pt(sx, sy, x1, y1, x2, y2, ex, ey, t, &nx, &ny);
-                        if (! glyph_push_edge(s, px, py, nx, ny)) {
+                        glyph_to_pixel(m, lua_table_num(L, cmd_idx, 1, 0.0), lua_table_num(L, cmd_idx, 2, 0.0), &nx, &ny);
+                        if (! glyph_push_edge(s, cur_x, cur_y, nx, ny)) {
                             lua_pop(L, 2);
                             return 0;
                         }
-                        px = nx;
-                        py = ny;
-                    }
-                    cur_x = ex;
-                    cur_y = ey;
-                } else if (op && strcmp(op, "close") == 0) {
-                    if (has_subpath && has_start && (cur_x != start_x || cur_y != start_y)) {
-                        if (! glyph_push_edge(s, cur_x, cur_y, start_x, start_y)) {
-                            lua_pop(L, 2);
-                            return 0;
+                        cur_x = nx;
+                        cur_y = ny;
+                    } else if (strcmp(op, "c") == 0 && len >= 7) {
+                        if (! has_subpath) {
+                            start_x     = cur_x;
+                            start_y     = cur_y;
+                            has_start   = 1;
+                            has_subpath = 1;
                         }
+                        double x1, y1, x2, y2, ex, ey;
+                        glyph_to_pixel(m, lua_table_num(L, cmd_idx, 1, 0.0), lua_table_num(L, cmd_idx, 2, 0.0), &x1, &y1);
+                        glyph_to_pixel(m, lua_table_num(L, cmd_idx, 3, 0.0), lua_table_num(L, cmd_idx, 4, 0.0), &x2, &y2);
+                        glyph_to_pixel(m, lua_table_num(L, cmd_idx, 5, 0.0), lua_table_num(L, cmd_idx, 6, 0.0), &ex, &ey);
+                        double sx = cur_x; 
+                        double sy = cur_y;
+                        double px = sx;
+                        double py = sy;
+                        for (int j = 1; j <= steps; j++) {
+                            double t = (double) j / (double) steps;
+                            double nx, ny;
+                            cubic_bezier_pt(sx, sy, x1, y1, x2, y2, ex, ey, t, &nx, &ny);
+                            if (! glyph_push_edge(s, px, py, nx, ny)) {
+                                lua_pop(L, 2);
+                                return 0;
+                            }
+                            px = nx;
+                            py = ny;
+                        }
+                        cur_x = ex;
+                        cur_y = ey;
+                    } else if (strcmp(op, "close") == 0) {
+                        if (has_subpath && has_start && (cur_x != start_x || cur_y != start_y)) {
+                            if (! glyph_push_edge(s, cur_x, cur_y, start_x, start_y)) {
+                                lua_pop(L, 2);
+                                return 0;
+                            }
+                        }
+                        cur_x       = start_x;
+                        cur_y       = start_y;
+                        has_subpath = 0;
                     }
-                    cur_x       = start_x;
-                    cur_y       = start_y;
-                    has_subpath = 0;
                 }
 
                 lua_pop(L, 1); /* op */
@@ -1933,6 +1943,13 @@ Asymmetric raster expansion and compression heuristic for \type{render.expansion
     units. Counters close up first when shrinking; zero means that there is no inner gap.
 \stopitem
 
+\startitem
+    \type{runs = false}: When true (and with \type{xheight}), the result also has \type{runs}:
+    for each row with an inner gap the narrowest white run, as \type{row}, \type{first} and
+    \type{last} in pixels of the bytemap (zero based, row zero at the top when \type{flip_y}),
+    so that one can show what \type{gap} measures.
+\stopitem
+
 \stopitemize
 
 */
@@ -1961,6 +1978,7 @@ static int renderlib_expansion(lua_State *L)
     double xheight       = lua_opt_field_num(L, opts_idx, "xheight",       0.0);
 
     int flip_y = 1;
+    int runs   = 0;
     if (opts_idx) {
         lua_getfield(L, opts_idx, "flip_y");
         if (lua_type(L, -1) == LUA_TBOOLEAN) {
@@ -1968,6 +1986,9 @@ static int renderlib_expansion(lua_State *L)
         } else if (lua_type(L, -1) == LUA_TNUMBER) {
             flip_y = lmt_tointeger(L, -1) != 0;
         }
+        lua_pop(L, 1);
+        lua_getfield(L, opts_idx, "runs");
+        runs = lua_toboolean(L, -1);
         lua_pop(L, 1);
     }
 
@@ -1990,11 +2011,19 @@ static int renderlib_expansion(lua_State *L)
     long long ink_pixels     = 0;
     long long gap_pixels     = 0;
     int       gap_rows       = 0;
+    int       runs_idx       = 0;
+
+    if (runs && xheight > 0.0) {
+        /* this table stays on the stack until the result is made */
+        lua_newtable(L);
+        runs_idx = lua_gettop(L);
+    }
 
     for (int y = 0; y < ny; y++) {
         int l_x     = -1;
         int r_x     = -1;
         int row_gap = 0;
+        int row_pos = 0;
         int in_band = 0;
         const unsigned char *row_ptr = bm->data + ((size_t) y * (size_t) nx * (size_t) nz);
 
@@ -2021,6 +2050,7 @@ static int renderlib_expansion(lua_State *L)
                 if (l_x < 0) { l_x = x; }
                 if (in_band && r_x >= 0 && x - r_x > 1 && (row_gap == 0 || x - r_x - 1 < row_gap)) {
                     row_gap = x - r_x - 1;
+                    row_pos = r_x + 1;
                 }
                 r_x = x;
                 ink_pixels++;
@@ -2035,6 +2065,13 @@ static int renderlib_expansion(lua_State *L)
         if (row_gap > 0) {
             gap_pixels += row_gap;
             gap_rows++;
+            if (runs_idx) {
+                lua_createtable(L, 0, 3);
+                lua_pushinteger(L, y);                     lua_setfield(L, -2, "row");
+                lua_pushinteger(L, row_pos);               lua_setfield(L, -2, "first");
+                lua_pushinteger(L, row_pos + row_gap - 1); lua_setfield(L, -2, "last");
+                lua_rawseti(L, runs_idx, gap_rows);
+            }
         }
     }
 
@@ -2064,14 +2101,31 @@ static int renderlib_expansion(lua_State *L)
         if (compression > max_comp)  { compression = max_comp; }
     }
 
-    lua_createtable(L, 0, 5);
+    lua_createtable(L, 0, 6);
     lua_pushnumber(L, expansion);    lua_setfield(L, -2, "expansion");
     lua_pushnumber(L, compression);  lua_setfield(L, -2, "compression");
     lua_pushnumber(L, fill_ratio);   lua_setfield(L, -2, "fill_ratio");
     lua_pushnumber(L, aspect_ratio); lua_setfield(L, -2, "aspect_ratio");
     lua_pushnumber(L, gap);          lua_setfield(L, -2, "gap");
+    if (runs_idx) {
+        lua_pushvalue(L, runs_idx);
+        lua_setfield(L, -2, "runs");
+    }
     return 1;
 }
+
+/*tex
+
+    When we started doing large scale experiments with expansion and protrusion we switched to 
+    Mikaels machine where we had access to the Claude workbench. We needed to test with many 
+    fonts in a standard \CONTEXT\ distribution that of cource included source. The next helper 
+    was the result of that and the expansion and protrusion helpers got a few extras too. 
+
+    We started from looking at overlays of original, expanded and compressed glyphs, possible 
+    artifacts, curvature, horizontal versus vertical strokes and so on. This resulted on a 
+    more precise look at the curves: a pretty clever contribution!  
+
+*/
 
 /*tex
 
@@ -2097,28 +2151,49 @@ hardly shows. Open subpaths are closed as when rendering.
     \type{steps = 12}: Cubics are flattened in this many pieces, as in \type{render.glyph}.
 \stopitem
 
+\startitem
+    \type{pieces = false}: When true, the result also has \type{pieces}: the flattened outline
+    as pieces with \type{x0}, \type{y0}, \type{x1} and \type{y1} in font units and the booleans
+    \type{curved} and \type{horizontal}, so that one can show what is counted.
+\stopitem
+
 \stopitemize
 
 */
 
 typedef struct outline_shares {
-    double total;
-    double curved;
-    double horizontal;
-    double slope;
+    double     total;
+    double     curved;
+    double     horizontal;
+    double     slope;
+    lua_State *L;
+    int        pieces; /* stack index of the table with pieces, or zero */
+    int        count;
 } outline_shares;
 
 static void outline_add_piece(outline_shares *s, double x0, double y0, double x1, double y1, int curved)
 {
-    double dx     = x1 - x0;
-    double dy     = y1 - y0;
-    double length = sqrt(dx * dx + dy * dy);
+    double dx         = x1 - x0;
+    double dy         = y1 - y0;
+    double length     = sqrt(dx * dx + dy * dy);
+    int    horizontal = fabs(dy) <= s->slope * fabs(dx);
     s->total += length;
     if (curved) {
         s->curved += length;
     }
-    if (fabs(dy) <= s->slope * fabs(dx)) {
+    if (horizontal) {
         s->horizontal += length;
+    }
+    if (s->pieces && length > 0.0) {
+        lua_State *L = s->L;
+        lua_createtable(L, 0, 6);
+        lua_pushnumber (L, x0);         lua_setfield(L, -2, "x0");
+        lua_pushnumber (L, y0);         lua_setfield(L, -2, "y0");
+        lua_pushnumber (L, x1);         lua_setfield(L, -2, "x1");
+        lua_pushnumber (L, y1);         lua_setfield(L, -2, "y1");
+        lua_pushboolean(L, curved);     lua_setfield(L, -2, "curved");
+        lua_pushboolean(L, horizontal); lua_setfield(L, -2, "horizontal");
+        lua_rawseti(L, s->pieces, ++s->count);
     }
 }
 
@@ -2132,16 +2207,32 @@ static int renderlib_outline(lua_State *L)
     double threshold = lua_opt_field_num(L, opts_idx, "curve_threshold",  0.08);
     double slope     = lua_opt_field_num(L, opts_idx, "horizontal_slope", 0.268);
     int    steps     = (int) lua_opt_field_num(L, opts_idx, "steps",      12);
+    int    pieces    = 0;
 
     if (threshold < 0.0) { threshold = 0.0; }
     if (slope < 0.0)     { slope = 0.0; }
     if (steps < 1)       { steps = 1; }
+
+    if (opts_idx) {
+        lua_getfield(L, opts_idx, "pieces");
+        pieces = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+    }
+
+    if (pieces) {
+        /* this table stays on the stack until the result is made */
+        lua_newtable(L);
+        pieces = lua_gettop(L);
+    }
 
     outline_shares shares = {
         .total      = 0.0,
         .curved     = 0.0,
         .horizontal = 0.0,
         .slope      = slope,
+        .L          = L,
+        .pieces     = pieces,
+        .count      = 0,
     };
 
     double cur_x       = 0.0;
@@ -2231,9 +2322,13 @@ static int renderlib_outline(lua_State *L)
     }
     lua_pop(L, 1); /* segments */
 
-    lua_createtable(L, 0, 2);
+    lua_createtable(L, 0, 3);
     lua_pushnumber(L, shares.total > 0.0 ? shares.curved     / shares.total : 0.0); lua_setfield(L, -2, "curved");
     lua_pushnumber(L, shares.total > 0.0 ? shares.horizontal / shares.total : 0.0); lua_setfield(L, -2, "horizontal");
+    if (pieces) {
+        lua_pushvalue(L, pieces);
+        lua_setfield(L, -2, "pieces");
+    }
     return 1;
 }
 
