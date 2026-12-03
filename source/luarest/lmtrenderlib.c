@@ -915,6 +915,7 @@ static int renderlib_glyph(lua_State *L)
     double base_py = mapper.flip_y
         ? ((double) mapper.padding + (mapper.max_y - base_y_font) * mapper.scale)
         : ((double) mapper.padding + (base_y_font - mapper.min_y) * mapper.scale);
+    double base_px = (double) mapper.padding + (mapper.xoff - mapper.min_x) * mapper.scale; /* origin x=0 shifted by xoff */
 
     if (! glyph_init_subpixel_grid(&scratch, grid)) {
         goto cleanup;
@@ -934,7 +935,8 @@ static int renderlib_glyph(lua_State *L)
         goto cleanup;
     }
 
-    bm->ox      = isfinite(mapper.xoff) ? (int) lround(mapper.xoff) : 0;
+ // bm->ox      = isfinite(mapper.xoff) ? (int) lround(mapper.xoff) : 0;
+    bm->ox      = isfinite(base_px) ? (int) lround(base_px) : 0;
  // bm->oy      = isfinite(mapper.yoff) ? (int) lround(mapper.yoff) : 0;
     bm->oy      = (int) lround(base_py);
     bm->usage   = bytemap_usage_glyph;
@@ -1735,6 +1737,17 @@ startitem
     bitmaps keep vertical bias aligned with the baseline.
 \stopitem
 
+\startitem
+    \type{xheight = 0}, \type{left_reach = 0} and \type{right_reach = 0}: When
+    \type{xheight} is set (in font units, for a bitmap rendered with \type{max_height} and
+    \type{max_depth} so that all glyphs share a scale), \type{left_white} and
+    \type{right_white} report the mean white between the edges of the advance box and the
+    ink, per row from the baseline up to the x-height, in font units. A row without ink is
+    white over the full width and in a row with ink at most the reach of that side counts
+    when set, so that ink that is near defines the edge. The other results are not
+    affected.
+\stopitem
+
 \stopitemize
 
 */
@@ -1743,12 +1756,14 @@ static int renderlib_protrusion(lua_State *L)
 {
     bytemap_data *bm = bytemaplib_valid(L, 1);
     if (! bm || ! bm->data || ! bytemap_okay(bm->nx, bm->ny, bm->nz)) {
-        lua_createtable(L, 0, 5);
+        lua_createtable(L, 0, 7);
         lua_pushnumber (L, 0.0); lua_setfield(L, -2, "left");
         lua_pushnumber (L, 0.0); lua_setfield(L, -2, "right");
         lua_pushnumber (L, 0.0); lua_setfield(L, -2, "left_ratio");
         lua_pushnumber (L, 0.0); lua_setfield(L, -2, "right_ratio");
         lua_pushinteger(L, 0);   lua_setfield(L, -2, "active_rows");
+        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "left_white");
+        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "right_white");
         return 1;
     }
 
@@ -1759,6 +1774,9 @@ static int renderlib_protrusion(lua_State *L)
     double max_protrusion = lua_opt_field_num(L, options_idx, "max_protrusion", 0.07);
     double left_y_bias    = lua_opt_field_num(L, options_idx, "left_y_bias",    0.0);
     double right_y_bias   = lua_opt_field_num(L, options_idx, "right_y_bias",   0.0);
+    double xheight        = lua_opt_field_num(L, options_idx, "xheight",        0.0);
+    double left_reach     = lua_opt_field_num(L, options_idx, "left_reach",     0.0);
+    double right_reach    = lua_opt_field_num(L, options_idx, "right_reach",    0.0);
 
     int flip_y = 1;
     if (options_idx) {
@@ -1776,6 +1794,9 @@ static int renderlib_protrusion(lua_State *L)
     if (deadzone       < 0.0) { deadzone       = 0.0; }
     if (gain           < 0.0) { gain           = 0.0; }
     if (max_protrusion < 0.0) { max_protrusion = 0.0; }
+    if (xheight        < 0.0) { xheight        = 0.0; }
+    if (left_reach     < 0.0) { left_reach     = 0.0; }
+    if (right_reach    < 0.0) { right_reach    = 0.0; }
 
     int threshold_byte = (int) lround(ink_threshold * 255.0);
     int nx             = bm->nx;
@@ -1792,9 +1813,12 @@ static int renderlib_protrusion(lua_State *L)
         return luaL_error(L, "out of memory in render.protrusion");
     }
 
-    int active_rows = 0;
-    int g_min_x     = nx;
-    int g_max_x     = -1;
+    int    active_rows = 0;
+    int    g_min_x     = nx;
+    int    g_max_x     = -1;
+    int    band_rows   = 0;
+    double left_white  = 0.0;
+    double right_white = 0.0;
 
     for (int y = 0; y < ny; y++) {
         int l_x = -1;
@@ -1834,6 +1858,29 @@ static int renderlib_protrusion(lua_State *L)
                 g_max_x = r_x;
             }
         }
+
+        if (xheight > 0.0 && bm->scale > 0.0) {
+            /* the baseline is at row oy and the origin at column ox, so these are font units */
+            double u = (flip_y ? ((double) bm->oy - y - 0.5) : (y + 0.5 - (double) bm->oy)) / bm->scale;
+            if (u >= 0.0 && u <= xheight) {
+                double w_l = bm->advance;
+                double w_r = bm->advance;
+                if (l_x >= 0) {
+                    w_l = ((double) (l_x - bm->ox)) / bm->scale;
+                    w_r = bm->advance - ((double) (r_x + 1 - bm->ox)) / bm->scale;
+                    if (left_reach  > 0.0 && w_l > left_reach ) { w_l = left_reach;  }
+                    if (right_reach > 0.0 && w_r > right_reach) { w_r = right_reach; }
+                }
+                left_white  += w_l;
+                right_white += w_r;
+                band_rows++;
+            }
+        }
+    }
+
+    if (band_rows > 0) {
+        left_white  /= band_rows;
+        right_white /= band_rows;
     }
 
     double left_ratio  = 0.0;
@@ -1902,12 +1949,14 @@ static int renderlib_protrusion(lua_State *L)
     lmt_memory_free(row_left);
     lmt_memory_free(row_right);
 
-    lua_createtable(L, 0, 5);
+    lua_createtable(L, 0, 7);
     lua_pushnumber (L, left_p);      lua_setfield(L, -2, "left");
     lua_pushnumber (L, right_p);     lua_setfield(L, -2, "right");
     lua_pushnumber (L, left_ratio);  lua_setfield(L, -2, "left_ratio");
     lua_pushnumber (L, right_ratio); lua_setfield(L, -2, "right_ratio");
     lua_pushinteger(L, active_rows); lua_setfield(L, -2, "active_rows");
+    lua_pushnumber (L, left_white);  lua_setfield(L, -2, "left_white");
+    lua_pushnumber (L, right_white); lua_setfield(L, -2, "right_white");
     return 1;
 }
 
