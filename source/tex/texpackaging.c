@@ -1220,8 +1220,9 @@ scaled tex_right_marginkern(halfword p, int strict)
 
     Character protrusion is something we inherited from \PDFTEX\ and the next helper calculates
     the extend. Is this |last_*_char| logic still valid? The mode is the |\protrudechars| bitset:
-    a hanging code (full) comes first, otherwise the left or right code when that side is
-    enabled.
+    when the full bit of a side is set a glyph tagged for that side, or with that bit in its
+    character control, hangs with its width, otherwise the left or right code is used when that
+    side is enabled.
 
 */
 
@@ -1234,15 +1235,14 @@ scaled tex_char_protrusion(halfword p, int side, int mode)
     }
     if (! p || node_type(p) != glyph_node || tex_has_glyph_option(p, glyph_option_no_protrusion)) {
         return 0;
+    } else if (side == left_margin_kern_subtype) {
+        scaled full = (mode & protrude_chars_full_left) ? tex_char_full_protrusion_from_glyph(p, protrusion_left_full_tag, protrusion_left_full_character_control_code) : 0;
+        lmt_packaging_state.last_leftmost_char = p;
+        return full ? full : (mode & protrude_chars_left) ? tex_char_left_protrusion_from_glyph(p) : 0;
     } else {
-        scaled hanging = (mode & protrude_chars_full) ? tex_char_hanging_protrusion_from_glyph(p) : 0;
-        if (side == left_margin_kern_subtype) {
-            lmt_packaging_state.last_leftmost_char = p;
-            return hanging ? hanging : (mode & protrude_chars_left) ? tex_char_left_protrusion_from_glyph(p) : 0;
-        } else {
-            lmt_packaging_state.last_rightmost_char = p;
-            return hanging ? hanging : (mode & protrude_chars_right) ? tex_char_right_protrusion_from_glyph(p) : 0;
-        }
+        scaled full = (mode & protrude_chars_full_right) ? tex_char_full_protrusion_from_glyph(p, protrusion_right_full_tag, protrusion_right_full_character_control_code) : 0;
+        lmt_packaging_state.last_rightmost_char = p;
+        return full ? full : (mode & protrude_chars_right) ? tex_char_right_protrusion_from_glyph(p) : 0;
     }
 }
 

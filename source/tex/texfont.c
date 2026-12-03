@@ -2338,12 +2338,17 @@ scaled tex_char_right_protrusion_from_glyph(halfword g)
     return ci ? tex_aux_glyph_x_scaled(g, ci->rightprotrusion + tex_aux_glyph_weight_done(g)) : 0;
 }
 
-/*tex Zero when there is no hanging code, so that the left or right code can be used instead. */
+/*tex
+    Full protrusion is the width, as in |tex_char_width_from_glyph|, but only when the glyph has
+    the (left or right full) tag or when its character control (the |\cccode| of the character,
+    copied into the glyph when it is made) has that bit; zero otherwise, so that the left or right
+    code can be used instead. The tags are set with the quality, hence the quality lookup.
+*/
 
-scaled tex_char_hanging_protrusion_from_glyph(halfword g)
+scaled tex_char_full_protrusion_from_glyph(halfword g, int tag, int control)
 {
     charinfo *ci = tex_aux_quality_char_info(glyph_font(g), glyph_character(g));
-    return ci && ci->hangingprotrusion ? tex_aux_glyph_x_scaled(g, ci->hangingprotrusion + tex_aux_glyph_weight_done(g)) : 0;
+    return ci && (has_charinfo_tag(ci, tag) || has_character_control(get_glyph_control(g), control)) ? tex_aux_glyph_x_scaled(g, ci->width + 2 * tex_aux_glyph_weight_done(g)) : 0;
 }
 
 // halfword tex_char_options_from_glyph(halfword g)

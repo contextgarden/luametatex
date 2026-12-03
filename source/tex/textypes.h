@@ -1157,7 +1157,9 @@ typedef enum tex_par_trigger_codes {
 // } tex_character_classification_codes;
 
 typedef enum tex_character_control_codes { 
-    ignore_twin_character_control_code = 0x0001,
+    ignore_twin_character_control_code           = 0x0001,
+    protrusion_left_full_character_control_code  = 0x0002, /*tex hangs with its width on the left (full) */
+    protrusion_right_full_character_control_code = 0x0004, /*tex hangs with its width on the right (full) */
 } tex_character_control_codes;
 
 # define default_character_control 0

@@ -8,13 +8,6 @@
 
 /*tex 
 
-This is experimental and I might change keys and defaults depending on current experiment with
-documents and fonts and such. 
-
-*/
-
-/*tex 
-
 The code was prototyped in \LUA\ with Gemini: formulating a demand, showing a rough setup, pointing
 to template code, setting boundary conditions and from there a at first sight simple solution 
 evolved so the code became a bit more complex than originally intended. We also had to bring 
@@ -34,7 +27,14 @@ The original idea was optical kerning but in the end we focus on logos and (larg
 instead. The bitmap rendering was on the agenda for along time and also serves different purposes. 
 It is actually the smallest part of the code. 
 
-Here is a Gemini summary askled for: The code draws on classic computer-vision, rasterization, 
+This is sort of experimental and I might change keys and defaults depending on current experiment 
+with documents and fonts and such. Also, these are basically helpers that are now targeted at 
+users out exclusively used for \CONTEXT\ specific purposes. Some methods have many options which 
+is just a side effect of trying out variants. I admit that although it was clear when reasoning 
+towards something we could use I also lost a bit track of the past (due to these free and thereby
+non-persistent sessions).
+
+Here is a Gemini summary asked for: The code draws on classic computer-vision, rasterization, 
 and computational|-|typography techniques rather than one single paper. Here is where the core 
 ideas come from and how they map to the C code and \LUA\ pipeline. 
 
@@ -52,18 +52,18 @@ ideas come from and how they map to the C code and \LUA\ pipeline.
         \stopitem
         \startitem
             The 3 and 4 weights: On a square pixel grid, orthogonal neighbors sit
-            at distance \im {1} and diagonal neighbors sit at \im {\sqrt{2}
+            at distance \im {1} and diagonal neighbors sit at \im {\sqrt {2}
             \approx 1.4142}. Multiplying by \im {3} gives \im {3} for orthogonal
             steps and \im {4.24} for diagonal steps; rounding the diagonal weight
             to \im {4} lets the entire propagation run in integer arithmetic with
-            scale factor \im {3} (\type{px_dist = dist / 3.0}), keeping relative
+            scale factor \im {3} (\type {px_dist = dist / 3.0}), keeping relative
             error small (~1–8\percent\ depending on angle) while avoiding square
             roots or queues in inner loops.
         \stopitem
         \startitem
-            Proximity / heatmap falloff: Turning distance $d$ into coupling or
-            heat via $\frac{1}{1 + d / r}$ (rational falloff in
-            scorepair/scankern) or $\exp(-d / r)$ (exponential heat in
+            Proximity / heatmap falloff: Turning distance \im {d} into coupling or
+            heat via \im {\frac {1} {1 + d / r}} (rational falloff in
+            scorepair/scankern) or \im {\exp(-d / r)} (exponential heat in
             chamfer/heatmap) is a standard way to get smooth, bounded influence
             over a characteristic pixel radius $r$ without hard cutoffs.
         \stopitem
@@ -150,7 +150,7 @@ typedef struct glyph_hit {
     int    dir;
 } glyph_hit;
 
-typedef struct glyph_render_opts {
+typedef struct glyph_render_options {
     int    target_width;
     int    target_height;
     int    padding;
@@ -163,7 +163,7 @@ typedef struct glyph_render_opts {
     double yoff;
     double max_depth;   /* strut depth  (>= 0, in font units; 0 = none) */
     double max_height;  /* strut height (>= 0, in font units; 0 = none) */
-} glyph_render_opts;
+} glyph_render_options;
 
 typedef struct glyph_mapper {
     double llx, lly, urx, ury;
@@ -290,20 +290,20 @@ static double lua_opt_field_num(lua_State *L, int tbl_idx, const char *key, doub
     return v;
 }
 
-static int read_glyph_options(lua_State *L, int idx, glyph_render_opts *opts)
+static int read_glyph_options(lua_State *L, int idx, glyph_render_options *options)
 {
-    opts->target_width  = 0;
-    opts->target_height = 24;
-    opts->padding       = 10;
-    opts->grid          = 4;
-    opts->steps         = 12;
-    opts->flip_y        = 1;
-    opts->use_width     = 1;
-    opts->invert        = 0;
-    opts->xoff          = 0.0;
-    opts->yoff          = 0.0;
-    opts->max_depth     = 0.0;
-    opts->max_height    = 0.0;
+    options->target_width  = 0;
+    options->target_height = 24;
+    options->padding       = 10;
+    options->grid          = 4;
+    options->steps         = 12;
+    options->flip_y        = 1;
+    options->use_width     = 1;
+    options->invert        = 0;
+    options->xoff          = 0.0;
+    options->yoff          = 0.0;
+    options->max_depth     = 0.0;
+    options->max_height    = 0.0;
 
     if (lua_type(L, idx) != LUA_TTABLE) {
         return 1;
@@ -311,63 +311,63 @@ static int read_glyph_options(lua_State *L, int idx, glyph_render_opts *opts)
 
     lua_getfield(L, idx, "target_width");
     if (lua_type(L, -1) == LUA_TNUMBER) { 
-        opts->target_width = lmt_tointeger(L, -1); 
+        options->target_width = lmt_tointeger(L, -1); 
     }
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "target_height");
     if (lua_type(L, -1) == LUA_TNUMBER) { 
-        opts->target_height = lmt_tointeger(L, -1); 
+        options->target_height = lmt_tointeger(L, -1); 
     }
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "padding");
     if (lua_type(L, -1) == LUA_TNUMBER) { 
-        opts->padding = lmt_tointeger(L, -1); 
+        options->padding = lmt_tointeger(L, -1); 
     }
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "grid");
     if (lua_type(L, -1) == LUA_TNUMBER) { 
-        opts->grid = lmt_tointeger(L, -1); 
+        options->grid = lmt_tointeger(L, -1); 
     }
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "steps");
     if (lua_type(L, -1) == LUA_TNUMBER) { 
-        opts->steps = lmt_tointeger(L, -1); 
+        options->steps = lmt_tointeger(L, -1); 
     }
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "flip_y");
     if (lua_type(L, -1) == LUA_TBOOLEAN) { 
-        opts->flip_y = lua_toboolean(L, -1); 
+        options->flip_y = lua_toboolean(L, -1); 
     }
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "use_width");
     if (lua_type(L, -1) == LUA_TBOOLEAN) { 
-        opts->use_width = lua_toboolean(L, -1); 
+        options->use_width = lua_toboolean(L, -1); 
     }
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "invert");
     if (lua_type(L, -1) == LUA_TBOOLEAN) {
-        opts->invert = lua_toboolean(L, -1);
+        options->invert = lua_toboolean(L, -1);
  // } else if (lua_type(L, -1) == LUA_TNUMBER) { 
- //     opts->invert = lmt_tointeger(L, -1) != 0;
+ //     options->invert = lmt_tointeger(L, -1) != 0;
     }
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "xoffset");
     if (lua_type(L, -1) == LUA_TNUMBER && isfinite(lua_tonumber(L, -1))) {
-        opts->xoff = lua_tonumber(L, -1);
+        options->xoff = lua_tonumber(L, -1);
     }
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "yoffset");
     if (lua_type(L, -1) == LUA_TNUMBER && isfinite(lua_tonumber(L, -1))) {
-        opts->yoff = lua_tonumber(L, -1);
+        options->yoff = lua_tonumber(L, -1);
     }
     lua_pop(L, 1);
 
@@ -376,13 +376,13 @@ static int read_glyph_options(lua_State *L, int idx, glyph_render_opts *opts)
     lua_getfield(L, idx, "offset");
     if (lua_type(L, -1) == LUA_TTABLE) {
         lua_getfield(L, -1, "x");
-        if (lua_type(L, -1) == LUA_TNUMBER && opts->xoff == 0.0 && isfinite(lua_tonumber(L, -1))) {
-            opts->xoff = lua_tonumber(L, -1);
+        if (lua_type(L, -1) == LUA_TNUMBER && options->xoff == 0.0 && isfinite(lua_tonumber(L, -1))) {
+            options->xoff = lua_tonumber(L, -1);
         }
         lua_pop(L, 1);
         lua_getfield(L, -1, "y");
-        if (lua_type(L, -1) == LUA_TNUMBER && opts->yoff == 0.0 && isfinite(lua_tonumber(L, -1))) {
-            opts->yoff = lua_tonumber(L, -1);
+        if (lua_type(L, -1) == LUA_TNUMBER && options->yoff == 0.0 && isfinite(lua_tonumber(L, -1))) {
+            options->yoff = lua_tonumber(L, -1);
         }
         lua_pop(L, 1);
     }
@@ -390,21 +390,21 @@ static int read_glyph_options(lua_State *L, int idx, glyph_render_opts *opts)
 
     /* */
 
-    opts->max_depth  = lua_opt_field_num(L, idx, "max_depth",  lua_opt_field_num(L, idx, "depth",  0.0));
-    opts->max_height = lua_opt_field_num(L, idx, "max_height", lua_opt_field_num(L, idx, "height", 0.0));
+    options->max_depth  = lua_opt_field_num(L, idx, "max_depth",  lua_opt_field_num(L, idx, "depth",  0.0));
+    options->max_height = lua_opt_field_num(L, idx, "max_height", lua_opt_field_num(L, idx, "height", 0.0));
 
-    if (opts->max_depth < 0.0)  { 
-        opts->max_depth  = 0.0; 
+    if (options->max_depth < 0.0)  { 
+        options->max_depth  = 0.0; 
     }
-    if (opts->max_height < 0.0) { 
-        opts->max_height = 0.0; 
+    if (options->max_height < 0.0) { 
+        options->max_height = 0.0; 
     }
 
     return 1;
 }
 
 static void build_mapper(
-    const glyph_render_opts *opts,
+    const glyph_render_options *options,
     double                   adv,
     double                   bb_llx,
     double                   bb_lly,
@@ -413,27 +413,27 @@ static void build_mapper(
     glyph_mapper            *m
 )
 {
-    m->padding = opts->padding < 0 ? 0 : opts->padding;
-    m->flip_y  = opts->flip_y;
-    m->xoff    = isfinite(opts->xoff) ? opts->xoff : 0.0;
-    m->yoff    = isfinite(opts->yoff) ? opts->yoff : 0.0;
+    m->padding = options->padding < 0 ? 0 : options->padding;
+    m->flip_y  = options->flip_y;
+    m->xoff    = isfinite(options->xoff) ? options->xoff : 0.0;
+    m->yoff    = isfinite(options->yoff) ? options->yoff : 0.0;
     m->llx     = bb_llx + m->xoff;
     m->lly     = bb_lly + m->yoff;
     m->urx     = bb_urx + m->xoff;
     m->ury     = bb_ury + m->yoff;
-    m->min_x   = opts->use_width ? fmin(fmin(0.0, m->xoff), m->llx) : m->llx;
-    m->max_x   = opts->use_width ? fmax(adv + m->xoff, m->urx) : m->urx;
+    m->min_x   = options->use_width ? fmin(fmin(0.0, m->xoff), m->llx) : m->llx;
+    m->max_x   = options->use_width ? fmax(adv + m->xoff, m->urx) : m->urx;
  // m->min_y   = m->lly;
  // m->max_y   = m->ury;
 
     double ref_min_y = m->lly;
     double ref_max_y = m->ury;
 
-    if (opts->max_depth > 0.0 || opts->max_height > 0.0) {
-        double strut_bot = -fabs(opts->max_depth) + m->yoff;
-        double strut_top =  fabs(opts->max_height) + m->yoff;
-        ref_min_y = (opts->max_depth > 0.0)  ? fmin(m->lly, strut_bot) : m->lly;
-        ref_max_y = (opts->max_height > 0.0) ? fmax(m->ury, strut_top) : m->ury;
+    if (options->max_depth > 0.0 || options->max_height > 0.0) {
+        double strut_bot = -fabs(options->max_depth) + m->yoff;
+        double strut_top =  fabs(options->max_height) + m->yoff;
+        ref_min_y = (options->max_depth > 0.0)  ? fmin(m->lly, strut_bot) : m->lly;
+        ref_max_y = (options->max_height > 0.0) ? fmax(m->ury, strut_top) : m->ury;
     }
 
     m->min_y = ref_min_y;
@@ -442,14 +442,14 @@ static void build_mapper(
     double span_x = fmax(m->max_x - m->min_x, 1.0);
     double span_y = fmax(m->max_y - m->min_y, 1.0);
 
-    if (opts->target_width > 0 && opts->target_height > 0) {
-        m->width       = opts->target_width;
-        m->height      = opts->target_height;
+    if (options->target_width > 0 && options->target_height > 0) {
+        m->width       = options->target_width;
+        m->height      = options->target_height;
         double inner_w = fmax((double) m->width  - 2.0 * m->padding, 1.0);
         double inner_h = fmax((double) m->height - 2.0 * m->padding, 1.0);
         m->scale       = fmin(inner_w / span_x, inner_h / span_y);
     } else {
-        int    th      = opts->target_height > 0 ? opts->target_height : 24;
+        int    th      = options->target_height > 0 ? options->target_height : 24;
         double inner_h = fmax((double) th - 2.0 * m->padding, 1.0);
         m->scale       = inner_h / span_y;
         double raw_w   = span_x * m->scale + 2.0 * m->padding;
@@ -495,7 +495,7 @@ static int collect_glyph_segments(
                 if lmt_likely(op) {
                     if (strcmp(op, "m") == 0 && len >= 3) {
                         if (has_subpath && has_start && (cur_x != start_x || cur_y != start_y)) {
-                            if (!glyph_push_edge(s, cur_x, cur_y, start_x, start_y)) {
+                            if (! glyph_push_edge(s, cur_x, cur_y, start_x, start_y)) {
                                 lua_pop(L, 2);
                                 return 0;
                             }
@@ -732,7 +732,7 @@ static int chamfer_px_from_mask(const unsigned char *mask, int w, int h, double 
         size_t row = (size_t) y * (size_t) w;
         for (int x = 0; x < w; x++) {
             size_t idx = row + (size_t) x;
-            double d = dist[idx];
+            double d   = dist[idx];
             if (x > 0) {
                 double v = dist[idx - 1] + 3.0;
                 if (v < d) {
@@ -741,7 +741,7 @@ static int chamfer_px_from_mask(const unsigned char *mask, int w, int h, double 
             }
             if (y > 0) {
                 size_t prev_row = row - (size_t) w;
-                double v = dist[prev_row + (size_t) x] + 3.0;
+                double v        = dist[prev_row + (size_t) x] + 3.0;
                 if (v < d) {
                     d = v;
                 }
@@ -766,7 +766,7 @@ static int chamfer_px_from_mask(const unsigned char *mask, int w, int h, double 
         size_t row = (size_t) y * (size_t) w;
         for (int x = w - 1; x >= 0; x--) {
             size_t idx = row + (size_t) x;
-            double d = dist[idx];
+            double d   = dist[idx];
             if (x < w - 1) {
                 double v = dist[idx + 1] + 3.0;
                 if (v < d) {
@@ -831,8 +831,8 @@ static int renderlib_glyph(lua_State *L)
 
     int top_before = lua_gettop(L);
 
-    glyph_render_opts opts;
-    read_glyph_options(L, 2, &opts);
+    glyph_render_options options;
+    read_glyph_options(L, 2, &options);
 
     lua_getfield(L, 1, "glyph");
     int glyph_idx = 1;
@@ -840,12 +840,12 @@ static int renderlib_glyph(lua_State *L)
         glyph_idx = lua_gettop(L);
         lua_getfield(L, 1, "xoffset");
         if (lua_type(L, -1) == LUA_TNUMBER && isfinite(lua_tonumber(L, -1))) {
-            opts.xoff = lua_tonumber(L, -1);
+            options.xoff = lua_tonumber(L, -1);
         }
         lua_pop(L, 1);
         lua_getfield(L, 1, "yoffset");
         if (lua_type(L, -1) == LUA_TNUMBER && isfinite(lua_tonumber(L, -1))) {
-            opts.yoff = lua_tonumber(L, -1);
+            options.yoff = lua_tonumber(L, -1);
         }
     }
     lua_pop(L, 1);
@@ -894,15 +894,15 @@ static int renderlib_glyph(lua_State *L)
     lua_pop(L, 1);
 
     glyph_mapper mapper;
-    build_mapper(&opts, adv, bb_llx, bb_lly, bb_urx, bb_ury, &mapper);
+    build_mapper(&options, adv, bb_llx, bb_lly, bb_urx, bb_ury, &mapper);
 
     if (! bytemap_okay(mapper.width, mapper.height, 1)) {
         lua_settop(L, top_before);
         return 0;
     }
 
-    int grid  = opts.grid  < 1 ? 1 : opts.grid;
-    int steps = opts.steps < 1 ? 1 : opts.steps;
+    int grid  = options.grid  < 1 ? 1 : options.grid;
+    int steps = options.steps < 1 ? 1 : options.steps;
 
     glyph_scratch scratch;
     glyph_scratch_init(&scratch);
@@ -922,7 +922,7 @@ static int renderlib_glyph(lua_State *L)
 
     lua_getfield(L, glyph_idx, "segments");
     seg_idx = lua_gettop(L);
-    if (!collect_glyph_segments(L, seg_idx, &mapper, steps, &scratch)) {
+    if (! collect_glyph_segments(L, seg_idx, &mapper, steps, &scratch)) {
         lua_pop(L, 1);
         goto cleanup;
     }
@@ -941,7 +941,7 @@ static int renderlib_glyph(lua_State *L)
     bm->scale   = mapper.scale;
     bm->advance = adv;
 
-    if (! glyph_rasterize_to_bytemap(bm, &scratch, grid, opts.invert)) {
+    if (! glyph_rasterize_to_bytemap(bm, &scratch, grid, options.invert)) {
         goto cleanup;
     }
 
@@ -963,7 +963,7 @@ static int renderlib_glyph(lua_State *L)
 }
 
 /* 
-    render.chamfer(bm, opts) -> bytemap : 
+    render.chamfer(bm, options) -> bytemap : 
     
     computes proximity heat (default) or distance map from a 1-channel bytemap. 
 */
@@ -975,14 +975,14 @@ static int renderlib_chamfer(lua_State *L)
         return 0;
     }
 
-    int    opts_idx      = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double ink_threshold = lua_opt_field_num(L, opts_idx, "ink_threshold", 0.25);
-    double radius        = lua_opt_field_num(L, opts_idx, "radius",        12.0);
-    double max_dist      = lua_opt_field_num(L, opts_idx, "max_dist",      0.0);
+    int    options_idx   = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double ink_threshold = lua_opt_field_num(L, options_idx, "ink_threshold", 0.25);
+    double radius        = lua_opt_field_num(L, options_idx, "radius",        12.0);
+    double max_dist      = lua_opt_field_num(L, options_idx, "max_dist",      0.0);
     int    as_heat       = 1;
 
-    if (opts_idx) {
-        lua_getfield(L, opts_idx, "heat");
+    if (options_idx) {
+        lua_getfield(L, options_idx, "heat");
         if (lua_type(L, -1) == LUA_TBOOLEAN) {
             as_heat = lua_toboolean(L, -1);
         }
@@ -996,11 +996,15 @@ static int renderlib_chamfer(lua_State *L)
 
     unsigned char threshold_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
 
-    unsigned char *mask = lmt_memory_malloc(n);
-    double *px_dist = lmt_memory_malloc(n * sizeof(double));
-    if (!mask || !px_dist) {
-        if (mask) lmt_memory_free(mask);
-        if (px_dist) lmt_memory_free(px_dist);
+    unsigned char *mask    = lmt_memory_malloc(n);
+    double        *px_dist = lmt_memory_malloc(n * sizeof(double));
+    if (! mask || ! px_dist) {
+        if (mask) {
+            lmt_memory_free(mask);
+        }
+        if (px_dist) { 
+            lmt_memory_free(px_dist);
+        }
         return 0;
     }
 
@@ -1015,7 +1019,7 @@ static int renderlib_chamfer(lua_State *L)
     }
 
     bytemap_data *out = alloc_bytemap_userdata(L, w, h, 1);
-    if (!out) {
+    if (! out) {
         lmt_memory_free(mask);
         lmt_memory_free(px_dist);
         return 0;
@@ -1043,7 +1047,7 @@ static int renderlib_chamfer(lua_State *L)
 }
 
 /* 
-    render.scorepair(bm1, bm2, kern, opts) -> score, info_table
+    render.scorepair(bm1, bm2, kern, options) -> score, info_table
 
     evaluates pair coupling, overlap, and clearance deficit between two pre-rendered
     1-channel glyph bytemaps (`bm1` and `bm2`) at `kern` (in font units)
@@ -1058,48 +1062,48 @@ static int renderlib_scorepair(lua_State *L)
         return 0;
     }
 
-    double kern     = (lua_type(L, 3) == LUA_TNUMBER && isfinite(lua_tonumber(L, 3))) ? lua_tonumber(L, 3) : 0.0;
-    int    opts_idx = (lua_type(L, 4) == LUA_TTABLE) ? 4 : 0;
+    double kern        = (lua_type(L, 3) == LUA_TNUMBER && isfinite(lua_tonumber(L, 3))) ? lua_tonumber(L, 3) : 0.0;
+    int    options_idx = (lua_type(L, 4) == LUA_TTABLE) ? 4 : 0;
 
     int h1    = bm1->ny;
     int h2    = bm2->ny;
     int h_ref = h1 > h2 ? h1 : h2;
 
-    double scale = (bm1->scale > 0.0 && isfinite(bm1->scale)) ? bm1->scale : lua_opt_field_num(L, opts_idx, "scale", 1.0);
-    scale = lua_opt_field_num(L, opts_idx, "scale", scale);
+    double scale = (bm1->scale > 0.0 && isfinite(bm1->scale)) ? bm1->scale : lua_opt_field_num(L, options_idx, "scale", 1.0);
+    scale = lua_opt_field_num(L, options_idx, "scale", scale);
     if (scale <= 0.0 || ! isfinite(scale)) {
         scale = 1.0;
     }
 
     double adv1 = (bm1->advance > 0.0 && isfinite(bm1->advance)) ? bm1->advance : ((double) bm1->nx / scale);
-    adv1 = lua_opt_field_num(L, opts_idx, "advance1", adv1);
+    adv1 = lua_opt_field_num(L, options_idx, "advance1", adv1);
 
-    double ink_threshold    = lua_opt_field_num(L, opts_idx, "ink_threshold",      0.25);
-    double radius_px        = lua_opt_field_num(L, opts_idx, "coupling_radius_px", lua_opt_field_num(L, opts_idx, "falloff_px", fmax(6.0, (double) h_ref * 0.14)));
-    double min_gap_px       = lua_opt_field_num(L, opts_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
-    double overlap_weight   = lua_opt_field_num(L, opts_idx, "overlap_weight",     500.0);
-    double clearance_weight = lua_opt_field_num(L, opts_idx, "clearance_weight",   40.0);
-    double target_coupling  = lua_opt_field_num(L, opts_idx, "target_coupling",    0.45);
-    double origin_shift_px  = lua_opt_field_num(L, opts_idx, "origin_shift_px",    0.0);
+    double ink_threshold    = lua_opt_field_num(L, options_idx, "ink_threshold",      0.25);
+    double radius_px        = lua_opt_field_num(L, options_idx, "coupling_radius_px", lua_opt_field_num(L, options_idx, "falloff_px", fmax(6.0, (double) h_ref * 0.14)));
+    double min_gap_px       = lua_opt_field_num(L, options_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
+    double overlap_weight   = lua_opt_field_num(L, options_idx, "overlap_weight",     500.0);
+    double clearance_weight = lua_opt_field_num(L, options_idx, "clearance_weight",   40.0);
+    double target_coupling  = lua_opt_field_num(L, options_idx, "target_coupling",    0.45);
+    double origin_shift_px  = lua_opt_field_num(L, options_idx, "origin_shift_px",    0.0);
 
     int    has_edge_depth = 0;
     double edge_depth_px  = 0.0;
     int    is_logo        = 0;
 
-    if (opts_idx) {
-        lua_getfield(L, opts_idx, "edge_depth_px");
+    if (options_idx) {
+        lua_getfield(L, options_idx, "edge_depth_px");
         if (lua_type(L, -1) == LUA_TNUMBER && isfinite(lua_tonumber(L, -1))) {
             has_edge_depth = 1;
             edge_depth_px  = lua_tonumber(L, -1);
         }
         lua_pop(L, 1);
 
-        lua_getfield(L, opts_idx, "logo");
+        lua_getfield(L, options_idx, "logo");
         if (lua_type(L, -1) == LUA_TBOOLEAN && lua_toboolean(L, -1)) is_logo = 1;
         lua_pop(L, 1);
 
         if (!is_logo) {
-            lua_getfield(L, opts_idx, "mode");
+            lua_getfield(L, options_idx, "mode");
             if (lua_type(L, -1) == LUA_TSTRING && strcmp(lua_tostring(L, -1), "logo") == 0) is_logo = 1;
             lua_pop(L, 1);
         }
@@ -1110,8 +1114,8 @@ static int renderlib_scorepair(lua_State *L)
     int w1 = bm1->nx;
     int w2 = bm2->nx;
 
-    double k_min   = lua_opt_field_num(L, opts_idx, "kern_min", -300.0);
-    double k_max   = lua_opt_field_num(L, opts_idx, "kern_max", 50.0);
+    double k_min   = lua_opt_field_num(L, options_idx, "kern_min", -300.0);
+    double k_max   = lua_opt_field_num(L, options_idx, "kern_max", 50.0);
     int    min_dx2 = (int) floor((adv1 + fmin(k_min, 0.0)) * scale + origin_shift_px) - 2;
     int    max_dx2 = (int) ceil ((adv1 + fmax(k_max, 0.0)) * scale + origin_shift_px) + w2 + 2;
 
@@ -1198,9 +1202,9 @@ static int renderlib_scorepair(lua_State *L)
                 int cx = dx2 + x - canvas_min_x;
                 int cy = y;
                 if (cx >= 0 && cx < cw && cy >= 0 && cy < ch) {
-                    double d = dist1[(size_t) cy * (size_t) cw + (size_t) cx];
-                    int gx1 = dx2 + x;
-                    double c1 = 0.0;
+                    double d   = dist1[(size_t) cy * (size_t) cw + (size_t) cx];
+                    int    gx1 = dx2 + x;
+                    double c1  = 0.0;
                     if (y < h1 && gx1 >= 0 && gx1 < w1) {
                         c1 = (double) bm1->data[(size_t) y * (size_t) w1 * (size_t) s1 + (size_t) gx1 * (size_t) s1] / 255.0;
                     }
@@ -1241,11 +1245,11 @@ static int renderlib_scorepair(lua_State *L)
 }
 
 /* 
-    render.heatmap(placements, opts) -> bytemap
+    render.heatmap(placements, options) -> bytemap
 
-   `placements` is an array of { bm = bytemap, x_px = number } (or { bytemap = ..., x_px = ... }).
-   Composites placed glyphs onto a shared canvas of height `target_height` (or max bm->ny) and
-   returns a 1-channel chamfer proximity heatmap bytemap 
+    |placements| is an array of { bm = bytemap, x_px = number } or { bytemap = ..., x_px = ... }.
+    Composites placed glyphs onto a shared canvas of height |target_height| (or max bm->ny) and
+    returns a 1-channel chamfer proximity heatmap bytemap. 
 */
 
 static int renderlib_heatmap(lua_State *L)
@@ -1259,10 +1263,10 @@ static int renderlib_heatmap(lua_State *L)
         return 0;
     }
 
-    int           opts_idx       = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double        ink_threshold  = lua_opt_field_num(L, opts_idx, "ink_threshold", 0.25);
-    double        radius         = lua_opt_field_num(L, opts_idx, "radius", 12.0);
-    int           opt_h          = (int) lround(lua_opt_field_num(L, opts_idx, "target_height", 0.0));
+    int           options_idx    = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double        ink_threshold  = lua_opt_field_num(L, options_idx, "ink_threshold", 0.25);
+    double        radius         = lua_opt_field_num(L, options_idx, "radius", 12.0);
+    int           opt_h          = (int) lround(lua_opt_field_num(L, options_idx, "target_height", 0.0));
     unsigned char threshold_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
 
     int min_x_px = 0;
@@ -1460,35 +1464,32 @@ static int renderlib_scankern(lua_State *L)
         return 0;
     }
 
-    int    opts_idx = (lua_type(L, 3) == LUA_TTABLE) ? 3 : 0;
-    int    h1       = bm1->ny;
-    int    h2       = bm2->ny;
-    int    h_ref    = h1 > h2 ? h1 : h2;
-    double scale    = lua_opt_field_num(L, opts_idx, "scale", (bm1->scale > 0.0 && isfinite(bm1->scale)) ? bm1->scale : 1.0);
+    int    options_idx = (lua_type(L, 3) == LUA_TTABLE) ? 3 : 0;
+    int    h1          = bm1->ny;
+    int    h2          = bm2->ny;
+    int    h_ref       = h1 > h2 ? h1 : h2;
+    double scale       = lua_opt_field_num(L, options_idx, "scale", (bm1->scale > 0.0 && isfinite(bm1->scale)) ? bm1->scale : 1.0);
 
     if (scale <= 0.0 || !isfinite(scale)) {
         scale = 1.0;
     }
 
-    double adv1             = lua_opt_field_num(L, opts_idx, "advance1",           (bm1->advance > 0.0 && isfinite(bm1->advance)) ? bm1->advance : ((double) bm1->nx / scale));
-    double ink_threshold    = lua_opt_field_num(L, opts_idx, "ink_threshold",      0.25);
-    double radius_px        = lua_opt_field_num(L, opts_idx, "coupling_radius_px", lua_opt_field_num(L, opts_idx, "falloff_px", fmax(6.0, (double) h_ref * 0.14)));
-    double min_gap_px       = lua_opt_field_num(L, opts_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
-    double overlap_weight   = lua_opt_field_num(L, opts_idx, "overlap_weight",     500.0);
-    double clearance_weight = lua_opt_field_num(L, opts_idx, "clearance_weight",   40.0);
-    double target_coupling  = lua_opt_field_num(L, opts_idx, "target_coupling",    0.45);
-    double origin_shift_px  = lua_opt_field_num(L, opts_idx, "origin_shift_px",    0.0);
-    double k_min            = lua_opt_field_num(L, opts_idx, "kern_min",           -250.0);
-    double k_max            = lua_opt_field_num(L, opts_idx, "kern_max",           50.0);
-    double coarse_step      = lua_opt_field_num(L, opts_idx, "coarse_step",        20.0);
-    double fine_step        = lua_opt_field_num(L, opts_idx, "kern_step",          lua_opt_field_num(L, opts_idx, "fine_step", 5.0));
+    double adv1             = lua_opt_field_num(L, options_idx, "advance1",           (bm1->advance > 0.0 && isfinite(bm1->advance)) ? bm1->advance : ((double) bm1->nx / scale));
+    double ink_threshold    = lua_opt_field_num(L, options_idx, "ink_threshold",      0.25);
+    double radius_px        = lua_opt_field_num(L, options_idx, "coupling_radius_px", lua_opt_field_num(L, options_idx, "falloff_px", fmax(6.0, (double) h_ref * 0.14)));
+    double min_gap_px       = lua_opt_field_num(L, options_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
+    double overlap_weight   = lua_opt_field_num(L, options_idx, "overlap_weight",     500.0);
+    double clearance_weight = lua_opt_field_num(L, options_idx, "clearance_weight",   40.0);
+    double target_coupling  = lua_opt_field_num(L, options_idx, "target_coupling",    0.45);
+    double origin_shift_px  = lua_opt_field_num(L, options_idx, "origin_shift_px",    0.0);
+    double k_min            = lua_opt_field_num(L, options_idx, "kern_min",           -250.0);
+    double k_max            = lua_opt_field_num(L, options_idx, "kern_max",           50.0);
+    double coarse_step      = lua_opt_field_num(L, options_idx, "coarse_step",        20.0);
+    double fine_step        = lua_opt_field_num(L, options_idx, "kern_step",          lua_opt_field_num(L, options_idx, "fine_step", 5.0));
 
-    if (coarse_step <= 0.0) {
-        coarse_step = 20.0;
-    }
-    if (fine_step <= 0.0) {
-        fine_step   = 5.0;
-    }
+    if (coarse_step <= 0.0) { coarse_step = 20.0; }
+    if (fine_step   <= 0.0) { fine_step   = 5.0;  }
+
     if (k_max < k_min) { 
         double tmp = k_min; 
         k_min = k_max; 
@@ -1499,20 +1500,20 @@ static int renderlib_scankern(lua_State *L)
     double edge_depth_px  = 0.0;
     int    is_logo        = 0;
 
-    if (opts_idx) {
-        lua_getfield(L, opts_idx, "edge_depth_px");
+    if (options_idx) {
+        lua_getfield(L, options_idx, "edge_depth_px");
         if (lua_type(L, -1) == LUA_TNUMBER && isfinite(lua_tonumber(L, -1))) {
             has_edge_depth = 1;
             edge_depth_px = lua_tonumber(L, -1);
         }
         lua_pop(L, 1);
 
-        lua_getfield(L, opts_idx, "logo");
+        lua_getfield(L, options_idx, "logo");
         if (lua_type(L, -1) == LUA_TBOOLEAN && lua_toboolean(L, -1)) is_logo = 1;
         lua_pop(L, 1);
 
         if (!is_logo) {
-            lua_getfield(L, opts_idx, "mode");
+            lua_getfield(L, options_idx, "mode");
             if (lua_type(L, -1) == LUA_TSTRING && strcmp(lua_tostring(L, -1), "logo") == 0) is_logo = 1;
             lua_pop(L, 1);
         }
@@ -1523,7 +1524,7 @@ static int renderlib_scankern(lua_State *L)
     int w1           = bm1->nx;
     int w2           = bm2->nx;
     int min_dx2      = (int) floor((adv1 + fmin(k_min, 0.0)) * scale + origin_shift_px) - 2;
-    int max_dx2      = (int) ceil((adv1 + fmax(k_max, 0.0)) * scale + origin_shift_px) + w2 + 2;
+    int max_dx2      = (int) ceil ((adv1 + fmax(k_max, 0.0)) * scale + origin_shift_px) + w2 + 2;
     int canvas_min_x = min_dx2 < 0 ? min_dx2 : 0;
     int canvas_max_x = w1 > max_dx2 ? w1 : max_dx2;
     int cw           = canvas_max_x - canvas_min_x;
@@ -1690,7 +1691,7 @@ static int renderlib_scankern(lua_State *L)
 
 /*tex
 
-Practical Default Baseline for \type{render.protrusion(bm, opts)}:
+Practical Default Baseline for \type{render.protrusion(bm, options)}:
 
 \startitemize
 
@@ -1751,17 +1752,17 @@ static int renderlib_protrusion(lua_State *L)
         return 1;
     }
 
-    int    opts_idx       = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double ink_threshold  = lua_opt_field_num(L, opts_idx, "ink_threshold",  0.25);
-    double deadzone       = lua_opt_field_num(L, opts_idx, "deadzone",       0.03);
-    double gain           = lua_opt_field_num(L, opts_idx, "gain",           0.40);
-    double max_protrusion = lua_opt_field_num(L, opts_idx, "max_protrusion", 0.07);
-    double left_y_bias    = lua_opt_field_num(L, opts_idx, "left_y_bias",    0.0);
-    double right_y_bias   = lua_opt_field_num(L, opts_idx, "right_y_bias",   0.0);
+    int    options_idx    = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double ink_threshold  = lua_opt_field_num(L, options_idx, "ink_threshold",  0.25);
+    double deadzone       = lua_opt_field_num(L, options_idx, "deadzone",       0.03);
+    double gain           = lua_opt_field_num(L, options_idx, "gain",           0.40);
+    double max_protrusion = lua_opt_field_num(L, options_idx, "max_protrusion", 0.07);
+    double left_y_bias    = lua_opt_field_num(L, options_idx, "left_y_bias",    0.0);
+    double right_y_bias   = lua_opt_field_num(L, options_idx, "right_y_bias",   0.0);
 
     int flip_y = 1;
-    if (opts_idx) {
-        lua_getfield(L, opts_idx, "flip_y");
+    if (options_idx) {
+        lua_getfield(L, options_idx, "flip_y");
         if (lua_type(L, -1) == LUA_TBOOLEAN) {
             flip_y = lua_toboolean(L, -1);
         } else if (lua_type(L, -1) == LUA_TNUMBER) {
@@ -1770,10 +1771,10 @@ static int renderlib_protrusion(lua_State *L)
         lua_pop(L, 1);
     }
 
-    if (ink_threshold < 0.0)  { ink_threshold = 0.0; }
-    if (ink_threshold > 1.0)  { ink_threshold = 1.0; }
-    if (deadzone < 0.0)       { deadzone = 0.0; }
-    if (gain < 0.0)           { gain = 0.0; }
+    if (ink_threshold  < 0.0) { ink_threshold  = 0.0; }
+    if (ink_threshold  > 1.0) { ink_threshold  = 1.0; }
+    if (deadzone       < 0.0) { deadzone       = 0.0; }
+    if (gain           < 0.0) { gain           = 0.0; }
     if (max_protrusion < 0.0) { max_protrusion = 0.0; }
 
     int threshold_byte = (int) lround(ink_threshold * 255.0);
@@ -1848,7 +1849,7 @@ static int renderlib_protrusion(lua_State *L)
 
         double denom_y    = (ny > 1) ? (double) (ny - 1) : 1.0;
         double default_cy = (bm->oy != 0) ? ((double) bm->oy / denom_y) : 0.5;
-        double center_u   = lua_opt_field_num(L, opts_idx, "center_u", default_cy);
+        double center_u   = lua_opt_field_num(L, options_idx, "center_u", default_cy);
         if (center_u < 0.0) { center_u = 0.0; }
         if (center_u > 1.0) { center_u = 1.0; }
 
@@ -1871,8 +1872,8 @@ static int renderlib_protrusion(lua_State *L)
                 w_r = 0.0;
             }
 
-            double l_in = ((double) (row_left[i] - g_min_x) / ink_span) - deadzone;
-            double r_in = ((double) (g_max_x - row_right[i]) / ink_span) - deadzone;
+            double l_in = ((double) (row_left[i] - g_min_x     ) / ink_span) - deadzone;
+            double r_in = ((double) (g_max_x     - row_right[i]) / ink_span) - deadzone;
 
             if (l_in > 0.0) {
                 left_w_sum  += l_in * w_l;
@@ -1884,7 +1885,7 @@ static int renderlib_protrusion(lua_State *L)
             }
         }
 
-        left_ratio  = (left_wt_sum  > 0.0) ? (left_w_sum  / left_wt_sum)  : 0.0;
+        left_ratio  = (left_wt_sum  > 0.0) ? (left_w_sum  / left_wt_sum ) : 0.0;
         right_ratio = (right_wt_sum > 0.0) ? (right_w_sum / right_wt_sum) : 0.0;
 
         left_p  = left_ratio  * gain;
@@ -1912,7 +1913,7 @@ static int renderlib_protrusion(lua_State *L)
 
 /*tex
 
-Asymmetric raster expansion and compression heuristic for \type{render.expansion(bm, opts)}:
+Asymmetric raster expansion and compression heuristic for \type{render.expansion(bm, options)}:
 
 \startitemize
 
@@ -1950,6 +1951,12 @@ Asymmetric raster expansion and compression heuristic for \type{render.expansion
     so that one can show what \type{gap} measures.
 \stopitem
 
+\startitem
+    \type{sliver = 0}: With \type{xheight}, a white run of at most this many pixels is a sliver,
+    as where two strokes meet or where a fork begins, and not a gap. Such a run would otherwise be
+    the gap of its row and pull the mean down, most when only a few rows have a gap.
+\stopitem
+
 \stopitemize
 
 */
@@ -1967,39 +1974,41 @@ static int renderlib_expansion(lua_State *L)
         return 1;
     }
 
-    int    opts_idx      = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double ink_threshold = lua_opt_field_num(L, opts_idx, "ink_threshold", 0.25);
-    double stretch_gain  = lua_opt_field_num(L, opts_idx, "stretch_gain",  lua_opt_field_num(L, opts_idx, "gain", 0.50));
-    double shrink_gain   = lua_opt_field_num(L, opts_idx, "shrink_gain",   stretch_gain * 0.70);
-    double min_exp       = lua_opt_field_num(L, opts_idx, "min_exp",       0.45);
-    double max_exp       = lua_opt_field_num(L, opts_idx, "max_exp",       1.00);
-    double min_comp      = lua_opt_field_num(L, opts_idx, "min_comp",      min_exp);
-    double max_comp      = lua_opt_field_num(L, opts_idx, "max_comp",      max_exp);
-    double xheight       = lua_opt_field_num(L, opts_idx, "xheight",       0.0);
+    int    options_idx   = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double ink_threshold = lua_opt_field_num(L, options_idx, "ink_threshold", 0.25);
+    double stretch_gain  = lua_opt_field_num(L, options_idx, "stretch_gain",  lua_opt_field_num(L, options_idx, "gain", 0.50));
+    double shrink_gain   = lua_opt_field_num(L, options_idx, "shrink_gain",   stretch_gain * 0.70);
+    double min_exp       = lua_opt_field_num(L, options_idx, "min_exp",       0.45);
+    double max_exp       = lua_opt_field_num(L, options_idx, "max_exp",       1.00);
+    double min_comp      = lua_opt_field_num(L, options_idx, "min_comp",      min_exp);
+    double max_comp      = lua_opt_field_num(L, options_idx, "max_comp",      max_exp);
+    double xheight       = lua_opt_field_num(L, options_idx, "xheight",       0.0);
+    double sliver        = lua_opt_field_num(L, options_idx, "sliver",        0.0);
 
     int flip_y = 1;
     int runs   = 0;
-    if (opts_idx) {
-        lua_getfield(L, opts_idx, "flip_y");
+    if (options_idx) {
+        lua_getfield(L, options_idx, "flip_y");
         if (lua_type(L, -1) == LUA_TBOOLEAN) {
             flip_y = lua_toboolean(L, -1);
         } else if (lua_type(L, -1) == LUA_TNUMBER) {
             flip_y = lmt_tointeger(L, -1) != 0;
         }
         lua_pop(L, 1);
-        lua_getfield(L, opts_idx, "runs");
+        lua_getfield(L, options_idx, "runs");
         runs = lua_toboolean(L, -1);
         lua_pop(L, 1);
     }
 
-    if (ink_threshold < 0.0) { ink_threshold = 0.0; }
-    if (ink_threshold > 1.0) { ink_threshold = 1.0; }
-    if (stretch_gain < 0.0)  { stretch_gain = 0.0; }
-    if (shrink_gain < 0.0)   { shrink_gain = 0.0; }
-    if (min_exp < 0.0)       { min_exp = 0.0; }
-    if (max_exp < min_exp)   { max_exp = min_exp; }
-    if (min_comp < 0.0)      { min_comp = 0.0; }
-    if (max_comp < min_comp) { max_comp = min_comp; }
+    if (ink_threshold < 0.0     ) { ink_threshold = 0.0;      }
+    if (ink_threshold > 1.0     ) { ink_threshold = 1.0;      }
+    if (stretch_gain  < 0.0     ) { stretch_gain  = 0.0;      }
+    if (shrink_gain   < 0.0     ) { shrink_gain   = 0.0;      }
+    if (min_exp       < 0.0     ) { min_exp       = 0.0;      }
+    if (max_exp       < min_exp ) { max_exp       = min_exp;  }
+    if (min_comp      < 0.0     ) { min_comp      = 0.0;      }
+    if (max_comp      < min_comp) { max_comp      = min_comp; }
+    if (sliver        < 0.0     ) { sliver        = 0.0;      }
 
     int       threshold_byte = (int) lround(ink_threshold * 255.0);
     int       nx             = bm->nx;
@@ -2048,7 +2057,7 @@ static int renderlib_expansion(lua_State *L)
             }
             if (v >= threshold_byte) {
                 if (l_x < 0) { l_x = x; }
-                if (in_band && r_x >= 0 && x - r_x > 1 && (row_gap == 0 || x - r_x - 1 < row_gap)) {
+                if (in_band && r_x >= 0 && x - r_x - 1 > sliver && (row_gap == 0 || x - r_x - 1 < row_gap)) {
                     row_gap = x - r_x - 1;
                     row_pos = r_x + 1;
                 }
@@ -2095,8 +2104,8 @@ static int renderlib_expansion(lua_State *L)
         expansion   = max_exp  - stretch_penalty;
         compression = max_comp - shrink_penalty;
 
-        if (expansion < min_exp)     { expansion = min_exp; }
-        if (expansion > max_exp)     { expansion = max_exp; }
+        if (expansion   < min_exp)   { expansion = min_exp; }
+        if (expansion   > max_exp)   { expansion = max_exp; }
         if (compression < min_comp)  { compression = min_comp; }
         if (compression > max_comp)  { compression = max_comp; }
     }
@@ -2129,7 +2138,7 @@ static int renderlib_expansion(lua_State *L)
 
 /*tex
 
-Shape properties for \type{render.outline(glyph, opts)}, taken from the outline itself and not
+Shape properties for \type{render.outline(glyph, options)}, taken from the outline itself and not
 from a bitmap: the share of the outline length that is curved and the share that runs nearly
 horizontal. Round shapes show stretching most, while in a mostly horizontal shape (a dash) it
 hardly shows. Open subpaths are closed as when rendering.
@@ -2203,18 +2212,18 @@ static int renderlib_outline(lua_State *L)
         return 0;
     }
 
-    int    opts_idx  = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double threshold = lua_opt_field_num(L, opts_idx, "curve_threshold",  0.08);
-    double slope     = lua_opt_field_num(L, opts_idx, "horizontal_slope", 0.268);
-    int    steps     = (int) lua_opt_field_num(L, opts_idx, "steps",      12);
-    int    pieces    = 0;
+    int    options_idx = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double threshold   = lua_opt_field_num(L, options_idx, "curve_threshold",  0.08);
+    double slope       = lua_opt_field_num(L, options_idx, "horizontal_slope", 0.268);
+    int    steps       = (int) lua_opt_field_num(L, options_idx, "steps",      12);
+    int    pieces      = 0;
 
     if (threshold < 0.0) { threshold = 0.0; }
-    if (slope < 0.0)     { slope = 0.0; }
-    if (steps < 1)       { steps = 1; }
+    if (slope     < 0.0) { slope     = 0.0; }
+    if (steps     < 1  ) { steps     = 1;   }
 
-    if (opts_idx) {
-        lua_getfield(L, opts_idx, "pieces");
+    if (options_idx) {
+        lua_getfield(L, options_idx, "pieces");
         pieces = lua_toboolean(L, -1);
         lua_pop(L, 1);
     }

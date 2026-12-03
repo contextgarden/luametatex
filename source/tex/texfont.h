@@ -164,7 +164,6 @@ typedef struct charinfo {
     scaled        compression;
     scaled        leftprotrusion;
     scaled        rightprotrusion;
-    scaled        hangingprotrusion; /* fills the padding before the pointers */
     /*tex
         The tag and remainder are used in a \TFM\ file for signaling ligatures. They are also used 
         for math extensions in traditional \TEX\ fonts. We used to pack the tag and remainder
@@ -351,7 +350,6 @@ typedef enum text_control_codes {
     text_control_expansion          = 0x0200,
     text_control_left_protrusion    = 0x0400,
     text_control_right_protrusion   = 0x0800,
-    text_control_hanging_protrusion = 0x1000,
 } text_control_codes;
 
 # define has_font_text_control(f,c)  ((font_textcontrol(f) & c) == c)
@@ -505,29 +503,31 @@ extern int       tex_get_math_char      (halfword f, int c, int size, scaled *sc
 */
 
 typedef enum char_tag_codes {
-    no_tag               = 0x0000000, /*tex vanilla character */
-    ligatures_tag        = 0x0000001, /*tex character has a ligature program, not used */ 
-    kerns_tag            = 0x0000002, /*tex character has a kerning program, not used */ 
-    list_tag             = 0x0000004, /*tex character has a successor in a charlist */  
-    callback_tag         = 0x0000010,
-    extensible_tag       = 0x0000020, /*tex character is extensible, we can unset it in order to block */
-    horizontal_tag       = 0x0000040, /*tex horizontal extensible */
-    vertical_tag         = 0x0000080, /*tex vertical extensible */
-    inner_left_tag       = 0x0000100, /*tex anchoring */
-    inner_right_tag      = 0x0000200, /*tex anchoring */
-    inner_top_tag        = 0x0000400, /*tex anchoring */ 
-    inner_bottom_tag     = 0x0000800, /*tex anchoring */ 
-    extend_last_tag      = 0x0001000, /*tex auto scale last variant */
-    italic_tag           = 0x0002000, 
-    n_ary_tag            = 0x0004000, 
-    radical_tag          = 0x0008000, 
-    punctuation_tag      = 0x0010000, 
-    keep_base_tag        = 0x0020000, 
-    expansion_tag        = 0x0040000,
-    protrusion_tag       = 0x0080000,
-    above_baseline_tag   = 0x0100000,
-    below_baseline_tag   = 0x0200000,
-    force_extensible_tag = 0x0400000,
+    no_tag                    = 0x00000000, /*tex vanilla character */
+    ligatures_tag             = 0x00000001, /*tex character has a ligature program, not used */ 
+    kerns_tag                 = 0x00000002, /*tex character has a kerning program, not used */ 
+    list_tag                  = 0x00000004, /*tex character has a successor in a charlist */  
+    callback_tag              = 0x00000010,
+    extensible_tag            = 0x00000020, /*tex character is extensible, we can unset it in order to block */
+    horizontal_tag            = 0x00000040, /*tex horizontal extensible */
+    vertical_tag              = 0x00000080, /*tex vertical extensible */
+    inner_left_tag            = 0x00000100, /*tex anchoring */
+    inner_right_tag           = 0x00000200, /*tex anchoring */
+    inner_top_tag             = 0x00000400, /*tex anchoring */ 
+    inner_bottom_tag          = 0x00000800, /*tex anchoring */ 
+    extend_last_tag           = 0x00001000, /*tex auto scale last variant */
+    italic_tag                = 0x00002000, 
+    n_ary_tag                 = 0x00004000, 
+    radical_tag               = 0x00008000, 
+    punctuation_tag           = 0x00010000, 
+    keep_base_tag             = 0x00020000, 
+    expansion_tag             = 0x00040000,
+    protrusion_tag            = 0x00080000,
+    above_baseline_tag        = 0x00100000,
+    below_baseline_tag        = 0x00200000,
+    force_extensible_tag      = 0x00400000,
+    protrusion_left_full_tag  = 0x00800000, /*tex hangs with its width on the left (full) */
+    protrusion_right_full_tag = 0x01000000, /*tex hangs with its width on the right (full) */
 } char_tag_codes;
 
 /*tex
@@ -543,7 +543,6 @@ typedef enum char_tag_codes {
 # define set_charinfo_compression(ci,val)                  ci->compression = val;
 # define set_charinfo_leftprotrusion(ci,val)               ci->leftprotrusion = val;
 # define set_charinfo_rightprotrusion(ci,val)              ci->rightprotrusion = val;
-# define set_charinfo_hangingprotrusion(ci,val)            ci->hangingprotrusion = val;
 
 # define set_charinfo_tag(ci,val)                          ci->tag |= val;
 # define set_charinfo_next(ci,val)                         if (ci->math) { ci->math->next = val; }
@@ -662,7 +661,7 @@ extern scaled    tex_char_width_italic_from_glyph       (halfword g); /* x/y sca
 extern scaledwhd tex_char_whd_from_glyph                (halfword g); /* x/y scaled */
 extern scaled    tex_char_left_protrusion_from_glyph    (halfword g); /* x/y scaled */
 extern scaled    tex_char_right_protrusion_from_glyph   (halfword g); /* x/y scaled */
-extern scaled    tex_char_hanging_protrusion_from_glyph (halfword g); /* x/y scaled */
+extern scaled    tex_char_full_protrusion_from_glyph    (halfword g, int tag, int control); /* x/y scaled */
 extern scaledkrn tex_char_corner_kerns_from_glyph       (halfword g); /* x/y scaled */
                                                        
 extern int       tex_valid_kern                         (halfword left, halfword right);            /* returns kern */
@@ -724,17 +723,19 @@ typedef enum adjust_spacing_modes {
 
 /*tex
     Protrusion serves two purposes: optimizing the visual edge (the left and right codes) and
-    hanging punctuation (the hanging code, which applies to both sides). The parameter is a
-    bitset; when the full bit is set a hanging code overloads the left and right codes.
+    hanging punctuation (full: a glyph tagged for that side, or with that bit in the character
+    control of its character, hangs with its width). The parameter is a bitset; on a side where
+    the full bit is set such a glyph overloads the left or right code.
 */
 
 typedef enum protrude_chars_modes {
-    protrude_chars_off      = 0x00,
-    protrude_chars_left     = 0x01, /* left codes  */
-    protrude_chars_right    = 0x02, /* right codes */
-    protrude_chars_full     = 0x04, /* hanging codes, when set, instead of left and right codes */
-    protrude_chars_advanced = 0x08, /* also deal with r2l (experimental) */
-    protrude_chars_all      = 0x0F,
+    protrude_chars_off        = 0x00,
+    protrude_chars_left       = 0x01, /* left codes  */
+    protrude_chars_right      = 0x02, /* right codes */
+    protrude_chars_full_left  = 0x04, /* the width of glyphs with a left full tag, instead of their left code */
+    protrude_chars_full_right = 0x08, /* the width of glyphs with a right full tag, instead of their right code */
+    protrude_chars_advanced   = 0x10, /* also deal with r2l (experimental) */
+    protrude_chars_all        = 0x1F,
 } protrude_chars_modes;
 
 /*

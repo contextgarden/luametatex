@@ -6562,30 +6562,32 @@ static int texlib_getkerneloptionvalues(lua_State *L)
 
 static int texlib_getcharactertagvalues(lua_State *L)
 {
-    lua_createtable(L, 2, 21);
-    lua_set_string_by_index(L, no_tag,               "normal");
-    lua_set_string_by_index(L, ligatures_tag,        "ligatures");
-    lua_set_string_by_index(L, kerns_tag,            "kerns");
-    lua_set_string_by_index(L, list_tag,             "list");
-    lua_set_string_by_index(L, callback_tag,         "callback");
-    lua_set_string_by_index(L, extensible_tag,       "extensible");
-    lua_set_string_by_index(L, horizontal_tag,       "horizontal");
-    lua_set_string_by_index(L, vertical_tag,         "vertical");
-    lua_set_string_by_index(L, inner_left_tag,       "innerleft");
-    lua_set_string_by_index(L, inner_right_tag,      "innerright");
-    lua_set_string_by_index(L, inner_top_tag,        "innertop");
-    lua_set_string_by_index(L, inner_bottom_tag,     "innerbottom");
-    lua_set_string_by_index(L, extend_last_tag,      "extendlast");
-    lua_set_string_by_index(L, italic_tag,           "italic");
-    lua_set_string_by_index(L, n_ary_tag,            "nary");
-    lua_set_string_by_index(L, radical_tag,          "radical");
-    lua_set_string_by_index(L, punctuation_tag,      "punctuation");
-    lua_set_string_by_index(L, keep_base_tag,        "keepbase");
-    lua_set_string_by_index(L, expansion_tag,        "expansion");
-    lua_set_string_by_index(L, protrusion_tag,       "protrusion");
-    lua_set_string_by_index(L, above_baseline_tag,   "abovebaseline");
-    lua_set_string_by_index(L, below_baseline_tag,   "belowbaseline");
-    lua_set_string_by_index(L, force_extensible_tag, "forceextensible");
+    lua_createtable(L, 2, 23);
+    lua_set_string_by_index(L, no_tag,                    "normal");
+    lua_set_string_by_index(L, ligatures_tag,             "ligatures");
+    lua_set_string_by_index(L, kerns_tag,                 "kerns");
+    lua_set_string_by_index(L, list_tag,                  "list");
+    lua_set_string_by_index(L, callback_tag,              "callback");
+    lua_set_string_by_index(L, extensible_tag,            "extensible");
+    lua_set_string_by_index(L, horizontal_tag,            "horizontal");
+    lua_set_string_by_index(L, vertical_tag,              "vertical");
+    lua_set_string_by_index(L, inner_left_tag,            "innerleft");
+    lua_set_string_by_index(L, inner_right_tag,           "innerright");
+    lua_set_string_by_index(L, inner_top_tag,             "innertop");
+    lua_set_string_by_index(L, inner_bottom_tag,          "innerbottom");
+    lua_set_string_by_index(L, extend_last_tag,           "extendlast");
+    lua_set_string_by_index(L, italic_tag,                "italic");
+    lua_set_string_by_index(L, n_ary_tag,                 "nary");
+    lua_set_string_by_index(L, radical_tag,               "radical");
+    lua_set_string_by_index(L, punctuation_tag,           "punctuation");
+    lua_set_string_by_index(L, keep_base_tag,             "keepbase");
+    lua_set_string_by_index(L, expansion_tag,             "expansion");
+    lua_set_string_by_index(L, protrusion_tag,            "protrusion");
+    lua_set_string_by_index(L, above_baseline_tag,        "abovebaseline");
+    lua_set_string_by_index(L, below_baseline_tag,        "belowbaseline");
+    lua_set_string_by_index(L, force_extensible_tag,      "forceextensible");
+    lua_set_string_by_index(L, protrusion_left_full_tag,  "protrusionleftfull");
+    lua_set_string_by_index(L, protrusion_right_full_tag, "protrusionrightfull");
     return 1;
 }
 
@@ -7077,8 +7079,10 @@ static int texlib_getparametermodevalues(lua_State *L)
 
 static int texlib_getcharactercontrolvalues(lua_State *L)
 {
-    lua_createtable(L, 1, 0);
-    lua_set_string_by_index(L, ignore_twin_character_control_code, "ignoretwin");
+    lua_createtable(L, 2, 1);
+    lua_set_string_by_index(L, ignore_twin_character_control_code,           "ignoretwin");
+    lua_set_string_by_index(L, protrusion_left_full_character_control_code,  "protrusionleftfull");
+    lua_set_string_by_index(L, protrusion_right_full_character_control_code, "protrusionrightfull");
     return 1;
 }
 

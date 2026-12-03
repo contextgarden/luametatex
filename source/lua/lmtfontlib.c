@@ -319,10 +319,12 @@ static void fontlib_aux_font_char_from_lua(lua_State *L, halfword f, int i, int 
             set_font_text_control(f, text_control_right_protrusion);
             set_charinfo_rightprotrusion(co, target);
         }
-        set_numeric_field_by_index(target, hangingprotrusion, 0);
-        if (target) { 
-            set_font_text_control(f, text_control_hanging_protrusion);
-            set_charinfo_hangingprotrusion(co, target);
+        set_numeric_field_by_index(target, hangingprotrusion, 0); /* bitset: 1 permits left full, 2 right full */
+        if (target & 1) {
+            set_charinfo_tag(co, protrusion_left_full_tag);
+        }
+        if (target & 2) {
+            set_charinfo_tag(co, protrusion_right_full_tag);
         }
         if (has_math) {
             const char *starget;
@@ -835,10 +837,12 @@ static void lmt_quality_from_lua(lua_State *L, int f)
                             set_font_text_control(f, text_control_right_protrusion);
                             set_charinfo_rightprotrusion(co, target);
                         }
-                        set_numeric_field_by_index(target, hangingprotrusion, 0);
-                        if (target) { 
-                            set_font_text_control(f, text_control_hanging_protrusion);
-                            set_charinfo_hangingprotrusion(co, target);
+                        set_numeric_field_by_index(target, hangingprotrusion, 0); /* bitset: 1 permits left full, 2 right full */
+                        if (target & 1) {
+                            set_charinfo_tag(co, protrusion_left_full_tag);
+                        }
+                        if (target & 2) {
+                            set_charinfo_tag(co, protrusion_right_full_tag);
                         }
                         set_charinfo_tag(co, protrusion_tag);
                     }
