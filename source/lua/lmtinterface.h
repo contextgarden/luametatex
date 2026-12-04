@@ -608,6 +608,7 @@ make_lua_key(L, accenttopovershoot);\
 make_lua_key(L, AccentTopShiftUp);\
 make_lua_key(L, accenttopshiftup);\
 make_lua_key(L, accentvariant);\
+make_lua_key(L, accuracy);\
 make_lua_key(L, active);\
 make_lua_key(L, active_char);\
 make_lua_key(L, adapted);\

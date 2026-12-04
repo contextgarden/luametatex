@@ -1748,6 +1748,12 @@ startitem
     affected.
 \stopitem
 
+\startitem
+    \type{rows = false}: With \type{xheight} set, also return the rows of that band as
+    \type{rows}, each with \type{y} (the middle of the row above the baseline), \type{left}
+    and \type{right} (the white as counted), in font units, for visualizing.
+\stopitem
+
 \stopitemize
 
 */
@@ -1779,6 +1785,7 @@ static int renderlib_protrusion(lua_State *L)
     double right_reach    = lua_opt_field_num(L, options_idx, "right_reach",    0.0);
 
     int flip_y = 1;
+    int rows   = 0;
     if (options_idx) {
         lua_getfield(L, options_idx, "flip_y");
         if (lua_type(L, -1) == LUA_TBOOLEAN) {
@@ -1786,6 +1793,9 @@ static int renderlib_protrusion(lua_State *L)
         } else if (lua_type(L, -1) == LUA_TNUMBER) {
             flip_y = lmt_tointeger(L, -1) != 0;
         }
+        lua_pop(L, 1);
+        lua_getfield(L, options_idx, "rows");
+        rows = lua_toboolean(L, -1);
         lua_pop(L, 1);
     }
 
@@ -1802,9 +1812,9 @@ static int renderlib_protrusion(lua_State *L)
     int nx             = bm->nx;
     int ny             = bm->ny;
     int nz             = bm->nz;
-    int *row_y     = lmt_memory_malloc((size_t) ny * sizeof(int));
-    int *row_left  = lmt_memory_malloc((size_t) ny * sizeof(int));
-    int *row_right = lmt_memory_malloc((size_t) ny * sizeof(int));
+    int *row_y         = lmt_memory_malloc((size_t) ny * sizeof(int));
+    int *row_left      = lmt_memory_malloc((size_t) ny * sizeof(int));
+    int *row_right     = lmt_memory_malloc((size_t) ny * sizeof(int));
 
     if (! row_y || ! row_left || ! row_right) {
         if (row_y)     { lmt_memory_free(row_y); }
@@ -1819,6 +1829,13 @@ static int renderlib_protrusion(lua_State *L)
     int    band_rows   = 0;
     double left_white  = 0.0;
     double right_white = 0.0;
+    int    rows_idx    = 0;
+
+    if (rows && xheight > 0.0) {
+        /* this table stays on the stack until the result is made */
+        lua_newtable(L);
+        rows_idx = lua_gettop(L);
+    }
 
     for (int y = 0; y < ny; y++) {
         int l_x = -1;
@@ -1874,6 +1891,13 @@ static int renderlib_protrusion(lua_State *L)
                 left_white  += w_l;
                 right_white += w_r;
                 band_rows++;
+                if (rows_idx) {
+                    lua_createtable(L, 0, 3);
+                    lua_pushnumber(L, u);   lua_setfield(L, -2, "y");
+                    lua_pushnumber(L, w_l); lua_setfield(L, -2, "left");
+                    lua_pushnumber(L, w_r); lua_setfield(L, -2, "right");
+                    lua_rawseti(L, rows_idx, band_rows);
+                }
             }
         }
     }
@@ -1949,7 +1973,7 @@ static int renderlib_protrusion(lua_State *L)
     lmt_memory_free(row_left);
     lmt_memory_free(row_right);
 
-    lua_createtable(L, 0, 7);
+    lua_createtable(L, 0, 8);
     lua_pushnumber (L, left_p);      lua_setfield(L, -2, "left");
     lua_pushnumber (L, right_p);     lua_setfield(L, -2, "right");
     lua_pushnumber (L, left_ratio);  lua_setfield(L, -2, "left_ratio");
@@ -1957,6 +1981,10 @@ static int renderlib_protrusion(lua_State *L)
     lua_pushinteger(L, active_rows); lua_setfield(L, -2, "active_rows");
     lua_pushnumber (L, left_white);  lua_setfield(L, -2, "left_white");
     lua_pushnumber (L, right_white); lua_setfield(L, -2, "right_white");
+    if (rows_idx) {
+        lua_pushvalue(L, rows_idx);
+        lua_setfield(L, -2, "rows");
+    }
     return 1;
 }
 

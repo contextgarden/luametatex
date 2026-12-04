@@ -405,6 +405,217 @@ static lua_Number mplib_aux_get_move_tolerance(lua_State *L, int slot)
     return tolerance;
 }
 
+/* pdf helpers */
+
+// todo add_char + up front reserve enough space in buffer 
+
+static void mp_buf_num(luaL_Buffer *b, double v, int prec)
+{
+    char buf[350];
+    int len = double_to_string_f(v, buf, prec);
+    if (len > 0) {
+        luaL_addlstring(b, buf, (size_t) len);
+    }
+}
+
+static void mp_buf_xy(luaL_Buffer *b, double x, double y, int prec, const char *tail, size_t tail_len)
+{
+    mp_buf_num(b, x, prec);
+    luaL_addstring(b, " ");
+    mp_buf_num(b, y, prec);
+    luaL_addlstring(b, tail, tail_len); /* e.g. " m\n" or " l\n" */
+}
+
+static void mp_buf_cubic(
+    luaL_Buffer *b,
+    double       x1, double y1,
+    double       x2, double y2,
+    double       x3, double y3,
+    int          precision
+)
+{
+    mp_buf_num(b, x1, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, y1, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, x2, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, y2, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, x3, precision); luaL_addstring(b, " ");
+    mp_buf_num(b, y3, precision); luaL_addstring(b, " c\n");
+}
+
+static int mp_prec_step_eps(int precision, double *out_eps)
+{
+    double step;
+    if (precision <= 3) {
+        step = 0.001;
+        precision = 3;
+    } else if (precision == 4) {
+        step = 0.0001;
+    } else if (precision == 5) {
+        step = 0.00001;
+    } else {
+        step = 0.000001;
+        precision = 6;
+    }
+    *out_eps = step * 0.5;
+    return precision;
+}
+
+static int mp_choose_pdf_precision(mp_knot_object_node h)
+{
+    double minx        = 0.0;
+    double maxx        = 0.0;
+    double miny        = 0.0;
+    double maxy        = 0.0;
+    double min_step_sq = 1e300;
+    double prevx       = 0.0;
+    double prevy       = 0.0;
+    int has_any        = 0;
+    int has_prev       = 0;
+
+    mp_knot_object_node p = h;
+
+    if (! p) {
+        return 6;
+    }
+
+    do {
+        double x = p->x_coord;
+        double y = p->y_coord;
+        if (! has_any) {
+            minx    = maxx = x;
+            miny    = maxy = y;
+            has_any = 1;
+        } else {
+            if (x < minx) { minx = x; } else if (x > maxx) { maxx = x ; }
+            if (y < miny) { miny = y; } else if (y > maxy) { maxy = y ; } 
+        }
+        if (has_prev) {
+            double dx = x - prevx;
+            double dy = y - prevy;
+            double d2 = dx * dx + dy * dy;
+            if (d2 > 0.0 && d2 < min_step_sq) {
+                min_step_sq = d2;
+            }
+        }
+        prevx    = x;
+        prevy    = y;
+        has_prev = 1;
+        if (p->right_type == mp_endpoint_knot) {
+            break;
+        }
+        p = p->next;
+    } while (p && p != h);
+
+    if (! has_any) {
+        return 6;
+    }
+
+    double span_x   = maxx - minx;
+    double span_y   = maxy - miny;
+    double span     = (span_x > span_y) ? span_x : span_y;
+    double min_step = (min_step_sq < 1e299) ? sqrt(min_step_sq) : span;
+
+    if (span >= 20.0 && min_step >= 0.05) {
+        return 3;
+    } else if (span >= 5.0 && min_step >= 0.01) {
+        return 4;
+    }
+    return 6;
+}
+
+static int mp_dir_1d(double a, double b, double tol)
+{
+    double d = b - a;
+    if (d > tol) {
+        return 1;
+    } else if (d < -tol) {
+        return -1;
+    } else {
+        return 0;
+    }
+}
+
+static int mp_infer_open_path(mp_knot_object_node h)
+{
+    mp_knot_object_node tail = NULL;
+    if (! h) {
+        return 0;
+    }
+    tail = h->prev ? h->prev : h;
+    return (h->left_type == mp_endpoint_knot && tail->right_type == mp_endpoint_knot) ? 1 : 0;
+}
+
+static double mp_pt_to_seg_dist_sq(
+    double px, double py,
+    double x0, double y0,
+    double x3, double y3
+)
+{
+    double dx = x3 - x0;
+    double dy = y3 - y0;
+    double len_sq = dx * dx + dy * dy;
+    if (len_sq == 0.0) {
+        double ex = px - x0;
+        double ey = py - y0;
+        return ex * ex + ey * ey;
+    }
+    double cross = (px - x0) * dy - (py - y0) * dx;
+    return (cross * cross) / len_sq;
+}
+
+static int mp_is_flat_cubic(
+    double x0, double y0,
+    double x1, double y1,
+    double x2, double y2,
+    double x3, double y3,
+    double tol_sq
+)
+{
+    if (tol_sq <= 0.0) {
+        return 0;
+    }
+    return mp_pt_to_seg_dist_sq(x1, y1, x0, y0, x3, y3) <= tol_sq
+        && mp_pt_to_seg_dist_sq(x2, y2, x0, y0, x3, y3) <= tol_sq;
+}
+
+// static void mp_buf_replace_last_line_xy(
+//     luaL_Buffer *b,
+//     size_t line_start,
+//     double x,
+//     double y,
+//     int prec
+// )
+// {
+//     if (line_start <= b->n) {
+//         b->n = line_start;
+//     }
+//     mp_buf_xy(b, x, y, prec, " l\n", 3);
+// }
+
+// size_t line_start = b.n;
+// mp_buf_xy(&b, x, y, prec, " l\n", 3);
+
+// int dx = opt_lines ? mp_dir_1d(lastx, x, tol) : 0;
+// int dy = opt_lines ? mp_dir_1d(lasty, y, tol) : 0;
+// int same_dir_line = opt_lines && lastop == 'l' && has_last_l_pos &&
+//     ((dy == 0 && lastdy == 0 && lastdx == dx) ||
+//      (dx == 0 && lastdx == 0 && lastdy == dy));
+// 
+// if (same_dir_line) {
+//     mp_buf_replace_last_line_xy(&b, last_l_pos, x, y, prec);
+// } else {
+//     last_l_pos = b.n;
+//     has_last_l_pos = 1;
+//     mp_buf_xy(&b, x, y, prec, " l\n", 3);
+// }
+// lastx = x;
+// lasty = y;
+// lastop = 'l';
+// lastdx = dx;
+// lastdy = dy;
+
+/* end of pdf helpers */
+
 static MP mplib_aux_get_main_instance(lua_State *L, int slot)
 {
     MP mp;
@@ -1467,6 +1678,8 @@ static int aux_is_duplicate_gr(mp_knot_object_node pth, mp_knot_object_node nxt,
 // -68.031485 2.83464 l
 // -68.031485 2.83464 -68.031485 -2.83464 -68.031485 -2.83464 c
 
+/* here we can also handle an optional optimize */
+
 static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, lua_Number bendtolerance, lua_Number movetolerance, int curvature, int mesh)
 {
     if (h) {
@@ -1478,6 +1691,9 @@ static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, 
             mp_knot_object_node p = h;
             int iscycle = 1;
             lua_createtable(L, 8, 0); /* we could count */
+
+            /* todo : use prev */
+
             do {
                 int rt = p->right_type;
                 lua_push_number_at_index(L, ++i, p->x_coord);
@@ -1578,6 +1794,7 @@ static void mplib_aux_push_path(lua_State *L, mp_knot_object_node h, int ispen, 
         if (ispen) { 
             mplib_aux_push_pentype(L, h);
         }
+        lua_push_integer_at_key(L, accuracy, mp_choose_pdf_precision(h));
     } else {
         lua_pushnil(L);
     }
@@ -3839,6 +4056,272 @@ static void mplib_aux_push_maskmap(lua_State *L, struct mp_shape_object *h)
     }
 }
 
+/* v and y operators ... any real gain ? */
+
+static void mplib_aux_push_pdfpath(
+    lua_State           *L,
+    mp_knot_object_node  h,
+    int                  ispen,
+    lua_Number           bendtolerance,
+    lua_Number           movetolerance,
+    int                  curvature,
+    int                  mesh, 
+    int                  opt_lines
+)
+{
+    luaL_Buffer b;
+    (void) ispen;
+    (void) movetolerance;
+    (void) mesh;
+
+    if (! h) {
+        lua_pushnil(L);
+        return;
+    }
+
+    luaL_buffinit(L, &b);
+
+    int    open          = mp_infer_open_path(h);
+    int    prec          = mp_choose_pdf_precision(h);
+    double skip_eps      = 0.0;
+           prec          = mp_prec_step_eps(prec, &skip_eps);
+    double skip_eps_sq   = skip_eps * skip_eps;
+    double tol           = (bendtolerance > 0.0) ? (double) bendtolerance : 0.0;
+    double tol_sq        = tol * tol;
+    int    always_curved = (curvature == mp_always_curvature_code);
+
+    if (curvature == mp_repeat_curvature_code) {
+        lua_pushliteral(L, "");
+        return;
+    }
+
+    if (curvature == mp_never_curvature_code) {
+
+        mp_knot_object_node p = h;
+        int    iscycle   = 1;
+        int    count     = 0;
+        int    has_last  = 0;
+        double lastx     = 0.0;
+        double lasty     = 0.0;
+        int    last_is_l = 0;
+        int    lastdx    = 0;
+        int    lastdy    = 0;
+
+        do {
+            double x = p->x_coord;
+            double y = p->y_coord;
+            count++;
+            if (! has_last) {
+                mp_buf_xy(&b, x, y, prec, " m\n", 3);
+                lastx =    x;
+                lasty     = y;
+                has_last  = 1;
+                last_is_l = 0;
+            } else {
+                double dx_raw = x - lastx;
+                double dy_raw = y - lasty;
+                int skip = opt_lines && ((dx_raw * dx_raw + dy_raw * dy_raw) <= skip_eps_sq);
+                if (! skip) {
+                    if (opt_lines) {
+                        int dx = mp_dir_1d(lastx, x, tol);
+                        int dy = mp_dir_1d(lasty, y, tol);
+                        if (last_is_l && ((dy == 0 && lastdy == 0 && lastdx == dx) || (dx == 0 && lastdx == 0 && lastdy == dy))) {
+                            /* Note: luaL_Buffer does not edit previous line in place; emit updated l */
+                            mp_buf_xy(&b, x, y, prec, " l\n", 3);
+                            lastdx = dx;
+                            lastdy = dy;
+                        } else {
+                            mp_buf_xy(&b, x, y, prec, " l\n", 3);
+                            last_is_l = 1;
+                            lastdx    = dx;
+                            lastdy    = dy;
+                        }
+                    } else {
+                        mp_buf_xy(&b, x, y, prec, " l\n", 3);
+                        last_is_l = 1;
+                    }
+                    lastx = x;
+                    lasty = y;
+                }
+            }
+            if (p->right_type == mp_endpoint_knot) {
+                iscycle = 0;
+                break;
+            }
+            p = p->next;
+        } while (p && p != h);
+
+        if (count == 1 && open) {
+            mp_buf_xy(&b, h->x_coord, h->y_coord, prec, " l\n", 3);
+        } else if (! open && iscycle && has_last) {
+            double fx = h->x_coord;
+            double fy = h->y_coord;
+            if (fabs(fx - lastx) > tol || fabs(fy - lasty) > tol) {
+                mp_buf_xy(&b, fx, fy, prec, " l\n", 3);
+            }
+        }
+        luaL_pushresult(&b);
+        return;
+    }
+
+    /* Standard knot path */
+    mp_knot_object_node p = h;
+    mp_knot_object_node q = NULL;
+
+    int    i        = 0;
+    int    has_last = 0;
+    double lastx    = 0.0;
+    double lasty    = 0.0;
+    char   lastop   = 0; /* 'm', 'l', 'c' */
+    int    lastdx   = 0, lastdy = 0;
+
+    do {
+        mp_knot_object_node n = p->next;
+
+        double x  = p->x_coord;
+        double y  = p->y_coord;
+        int    st = p->state;
+        int    rt = p->right_type;
+
+        if (! q || st == mp_begin_knot || st == mp_single_knot) {
+            mp_buf_xy(&b, x, y, prec, " m\n", 3);
+            lastx    = x;
+            lasty    = y;
+            has_last = 1;
+            lastop   = 'm';
+            lastdx   = 0;
+            lastdy   = 0;
+            if (st == mp_single_knot) {
+                mp_buf_xy(&b, x, y, prec, " l\n", 3);
+                lastop = 'l';
+            }
+        } else {
+            int is_curve = always_curved || aux_is_curved_gr(q, p, bendtolerance);
+            if (is_curve) {
+                double x1 = q->right_x, y1 = q->right_y;
+                double x2 = p->left_x,  y2 = p->left_y;
+                if (has_last && tol_sq > 0.0 && mp_is_flat_cubic(lastx, lasty, x1, y1, x2, y2, x, y, tol_sq)) {
+                    double dx_raw = x - lastx;
+                    double dy_raw = y - lasty;
+                    if (! (opt_lines && (lastop == 'l' || lastop == 'm') && (dx_raw * dx_raw + dy_raw * dy_raw) <= skip_eps_sq)) {
+                        int dx = opt_lines ? mp_dir_1d(lastx, x, tol) : 0;
+                        int dy = opt_lines ? mp_dir_1d(lasty, y, tol) : 0;
+                        if (opt_lines && lastop == 'l' && ((dy == 0 && lastdy == 0 && lastdx == dx) || (dx == 0 && lastdx == 0 && lastdy == dy))) {
+                            /* same axis and direction as previous 'l' */
+                        }
+                        mp_buf_xy(&b, x, y, prec, " l\n", 3);
+                        lastx  = x;
+                        lasty  = y;
+                        lastop = 'l';
+                        lastdx = dx;
+                        lastdy = dy;
+                    }
+                } else {
+                    mp_buf_cubic(&b, x1, y1, x2, y2, x, y, prec);
+                    lastx  = x;
+                    lasty  = y;
+                    lastop = 'c';
+                    lastdx = 0;
+                    lastdy = 0;
+                }
+            } else {
+                double dx_raw = x - lastx;
+                double dy_raw = y - lasty;
+                if (! (opt_lines && has_last && (lastop == 'l' || lastop == 'm') && (dx_raw * dx_raw + dy_raw * dy_raw) <= skip_eps_sq)) {
+                    int dx = opt_lines ? mp_dir_1d(lastx, x, tol) : 0;
+                    int dy = opt_lines ? mp_dir_1d(lasty, y, tol) : 0;
+                    if (opt_lines && lastop == 'l' && ((dy == 0 && lastdy == 0 && lastdx == dx) || (dx == 0 && lastdx == 0 && lastdy == dy))) {
+                        /* same axis and direction as previous 'l' */
+                    }
+                    mp_buf_xy(&b, x, y, prec, " l\n", 3);
+                    lastx  = x;
+                    lasty  = y;
+                    lastop = 'l';
+                    lastdx = dx;
+                    lastdy = dy;
+                }
+            }
+        }
+
+        i++;
+        if (rt == mp_endpoint_knot) {
+            break;
+        }
+        q = p;
+        p = n;
+    } while (p && p != h);
+
+    if (! open && has_last && p) {
+        mp_knot_object_node last_knot = p;
+        if (last_knot->state != mp_end_knot) {
+            double fx = h->x_coord;
+            double fy = h->y_coord;
+            int already_closed = (fabs(fx - lastx) <= tol) && (fabs(fy - lasty) <= tol);
+            if (! already_closed) {
+                if (h->state == mp_begin_knot) {
+                    mp_buf_xy(&b, fx, fy, prec, " m\n", 3);
+                } else if (h->state == mp_single_knot) {
+                    mp_buf_xy(&b, fx, fy, prec, " m\n", 3);
+                    mp_buf_xy(&b, fx, fy, prec, " l\n", 3);
+                } else {
+                    int closing_curve = always_curved || aux_is_curved_gr(last_knot, h, bendtolerance);
+                    if (closing_curve) {
+                        double x1 = last_knot->right_x, y1 = last_knot->right_y;
+                        double x2 = h->left_x,        y2 = h->left_y;
+                        if (tol_sq > 0.0 && mp_is_flat_cubic(lastx, lasty, x1, y1, x2, y2, fx, fy, tol_sq)) {
+                            mp_buf_xy(&b, fx, fy, prec, " l\n", 3);
+                        } else {
+                            mp_buf_cubic(&b, x1, y1, x2, y2, fx, fy, prec);
+                        }
+                    } else {
+                        mp_buf_xy(&b, fx, fy, prec, " l\n", 3);
+                    }
+                }
+            }
+        }
+    } else if (open && i == 1) {
+        mp_buf_xy(&b, h->x_coord, h->y_coord, prec, " l\n", 3);
+    }
+
+    luaL_pushresult(&b);
+}
+
+static int mplib_object_getpath(lua_State *L)
+{
+    struct mp_graphic_object **hh = mplib_aux_is_graphic_object(L, 1);
+    if (hh && *hh) {
+        struct mp_graphic_object *h = *hh;
+
+        int        want_htap     = lua_toboolean(L, 2);
+        int        want_pdf      = lua_toboolean(L, 3);
+        lua_Number bendtolerance = mplib_aux_get_bend_tolerance(L, 1);
+        lua_Number movetolerance = mplib_aux_get_move_tolerance(L, 1);
+        int        optimize      = lua_toboolean(L, 4);
+
+        if (h->type == mp_fill_code || h->type == mp_stroked_code) {
+            mp_shape_object    *sh = (mp_shape_object *) h;
+            mp_knot_object_node p  = want_htap ? sh->htap : sh->path;
+            if (want_pdf) {
+                mplib_aux_push_pdfpath(L, p, MPLIB_PATH, bendtolerance, movetolerance, sh->curvature, sh->mesh, optimize);
+            } else {
+                mplib_aux_push_path(L, p, MPLIB_PATH, bendtolerance, movetolerance, sh->curvature, sh->mesh);
+            }
+            return 1;
+        } else if (h->type == mp_start_clip_code || h->type == mp_start_group_code || h->type == mp_start_bounds_code) {
+            mp_start_object    *st = (mp_start_object *) h;
+            mp_knot_object_node p  = want_htap ? NULL : st->path;
+            if (want_pdf) {
+                mplib_aux_push_pdfpath(L, p, MPLIB_PATH, bendtolerance, movetolerance, -1, -1, optimize);
+            } else {
+                mplib_aux_push_path(L, p, MPLIB_PATH, bendtolerance, movetolerance, -1, -1);
+            }
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
 static void mplib_aux_shape(lua_State *L, const char *s, struct mp_shape_object *h, lua_Number bendtolerance, lua_Number movetolerance)
 {
     if (lua_key_eq(s, path)) {
@@ -4550,6 +5033,7 @@ static const struct luaL_Reg mplib_functions_list[] = {
     { "peninfo",              mplib_object_getpeninfo    }, /* old one */
     { "getobjectpeninfo",     mplib_object_getpeninfo    },
     { "getobjectdata",        mplib_object_getdata       },
+    { "getobjectpath",        mplib_object_getpath       },
     { "getobjectstacking",    mplib_object_getstacking   },
     /* scanners */                                   
     { "scannext",             mplib_scan_next            },
