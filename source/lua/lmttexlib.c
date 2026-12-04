@@ -4653,6 +4653,7 @@ static int texlib_linebreak(lua_State *L)
         get_integer_par      (properties.looseness,                    looseness,                 tex_get_par_par(par, par_looseness_code));
         get_integer_par      (properties.adjust_spacing,               adjustspacing,             tex_get_par_par(par, par_adjust_spacing_code));
         get_integer_par      (properties.protrude_chars,               protrudechars,             tex_get_par_par(par, par_protrude_chars_code));
+        get_integer_par      (properties.protrusion_factor,            protrusionfactor,          tex_get_par_par(par, par_protrusion_factor_code));
         get_integer_par      (properties.adj_demerits,                 adjdemerits,               tex_get_par_par(par, par_adj_demerits_code));
         get_integer_par      (properties.line_penalty,                 linepenalty,               tex_get_par_par(par, par_line_penalty_code));
         get_integer_par      (properties.last_line_fit,                lastlinefit,               tex_get_par_par(par, par_last_line_fit_code));

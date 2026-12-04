@@ -103,6 +103,7 @@ typedef struct packaging_state_info {
     halfword pre_migrate_tail;
     halfword last_leftmost_char;
     halfword last_rightmost_char;
+    halfword last_protrusion_factor;
     int      pack_begin_line;
     halfword previous_char_ptr;
     scaled   font_expansion_ratio;
@@ -130,7 +131,7 @@ extern scaled    tex_char_shrink           (halfword p);
 /*     void      tex_get_char_expansion    (halfword p, halfword *stretch, halfword *shrink); */ /* no gain */
 extern scaled    tex_kern_stretch          (halfword p);
 extern scaled    tex_kern_shrink           (halfword p);
-extern scaled    tex_char_protrusion       (halfword p, int side, int mode);
+extern scaled    tex_char_protrusion       (halfword p, int side, int mode, scaled factor);
 /*     void      tex_kern_protrusion       (halfword p, int side, halfword *stretch, halfword *shrink); */
                                            
 extern scaled    tex_left_marginkern       (halfword p, int strict);

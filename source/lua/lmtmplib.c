@@ -489,7 +489,8 @@ static int mp_choose_pdf_precision(mp_knot_object_node h)
             if (x < minx) { minx = x; } else if (x > maxx) { maxx = x ; }
             if (y < miny) { miny = y; } else if (y > maxy) { maxy = y ; } 
         }
-        if (has_prev) {
+        /*tex A step to the start of the next subpath of a |&&| path is a move, not a segment. */
+        if (has_prev && p->state != mp_begin_knot && p->state != mp_single_knot) {
             double dx = x - prevx;
             double dy = y - prevy;
             double d2 = dx * dx + dy * dy;
@@ -535,16 +536,6 @@ static int mp_dir_1d(double a, double b, double tol)
     }
 }
 
-static int mp_infer_open_path(mp_knot_object_node h)
-{
-    mp_knot_object_node tail = NULL;
-    if (! h) {
-        return 0;
-    }
-    tail = h->prev ? h->prev : h;
-    return (h->left_type == mp_endpoint_knot && tail->right_type == mp_endpoint_knot) ? 1 : 0;
-}
-
 static double mp_pt_to_seg_dist_sq(
     double px, double py,
     double x0, double y0,
@@ -559,8 +550,15 @@ static double mp_pt_to_seg_dist_sq(
         double ey = py - y0;
         return ex * ex + ey * ey;
     }
-    double cross = (px - x0) * dy - (py - y0) * dx;
-    return (cross * cross) / len_sq;
+    double t = ((px - x0) * dx + (py - y0) * dy) / len_sq;
+    if (t < 0.0) {
+        t = 0.0;
+    } else if (t > 1.0) {
+        t = 1.0;
+    }
+    double ex = px - x0 - t * dx;
+    double ey = py - y0 - t * dy;
+    return ex * ex + ey * ey;
 }
 
 static int mp_is_flat_cubic(
@@ -577,42 +575,6 @@ static int mp_is_flat_cubic(
     return mp_pt_to_seg_dist_sq(x1, y1, x0, y0, x3, y3) <= tol_sq
         && mp_pt_to_seg_dist_sq(x2, y2, x0, y0, x3, y3) <= tol_sq;
 }
-
-// static void mp_buf_replace_last_line_xy(
-//     luaL_Buffer *b,
-//     size_t line_start,
-//     double x,
-//     double y,
-//     int prec
-// )
-// {
-//     if (line_start <= b->n) {
-//         b->n = line_start;
-//     }
-//     mp_buf_xy(b, x, y, prec, " l\n", 3);
-// }
-
-// size_t line_start = b.n;
-// mp_buf_xy(&b, x, y, prec, " l\n", 3);
-
-// int dx = opt_lines ? mp_dir_1d(lastx, x, tol) : 0;
-// int dy = opt_lines ? mp_dir_1d(lasty, y, tol) : 0;
-// int same_dir_line = opt_lines && lastop == 'l' && has_last_l_pos &&
-//     ((dy == 0 && lastdy == 0 && lastdx == dx) ||
-//      (dx == 0 && lastdx == 0 && lastdy == dy));
-// 
-// if (same_dir_line) {
-//     mp_buf_replace_last_line_xy(&b, last_l_pos, x, y, prec);
-// } else {
-//     last_l_pos = b.n;
-//     has_last_l_pos = 1;
-//     mp_buf_xy(&b, x, y, prec, " l\n", 3);
-// }
-// lastx = x;
-// lasty = y;
-// lastop = 'l';
-// lastdx = dx;
-// lastdy = dy;
 
 /* end of pdf helpers */
 
@@ -4058,232 +4020,308 @@ static void mplib_aux_push_maskmap(lua_State *L, struct mp_shape_object *h)
 
 /* v and y operators ... any real gain ? */
 
-static void mplib_aux_push_pdfpath(
+/*tex
+
+    The next serializer gives the same \PDF\ path operators as |flushnormalpath| and
+    |flushnormallist| in |mlib-pdf.lmt| do with the table that |mplib_aux_push_path| makes, so the
+    two routes can be compared byte for byte. It also drops a zero length curved segment the way
+    |mplib_aux_push_path| does.
+
+    When |optimize| is set we skip a line that prints as the current point (but not right after a
+    moveto, because then it can be a dot), extend a line that continues a horizontal or vertical
+    run in the same direction (staying within the bend tolerance of where the run started, so a
+    run can't drift), turn a curve into a line when both control points lie within the bend
+    tolerance of the segment between its end points (the curve then stays within that distance
+    of the line), and close a cycle with one subpath by |h|, which then also draws a straight
+    closing segment.
+
+*/
+
+typedef struct mp_pdf_state {
+    luaL_Buffer *b;
+    int          precision;
+    int          optimize;
+    int          moves;
+    double       tolerance;
+    double       skip;      /*tex the squared distance below which two points print the same */
+    double       x;         /*tex the current point */
+    double       y;
+    char         op;        /*tex the last operator: |m|, |l| or |c| */
+    size_t       start;     /*tex where the last |l| starts in the buffer */
+    double       ax;        /*tex where the run that this |l| belongs to starts */
+    double       ay;
+    int          dx;        /*tex the direction of that run */
+    int          dy;
+    int          concat;    /*tex points go through the inverse of the pen transform */
+    double       sx;
+    double       rx;
+    double       ry;
+    double       sy;
+    double       divider;
+} mp_pdf_state;
+
+/*tex This is |mpconcat| in |mlib-pdf.lmt|: the coordinates for a |cm| with the pen transform. */
+
+static void mp_pdf_concat(mp_pdf_state *s, double *x, double *y)
+{
+    if (s->concat) {
+        double px = *x;
+        double py = *y;
+        *x = (s->sy * px - s->ry * py) / s->divider;
+        *y = (s->sx * py - s->rx * px) / s->divider;
+    }
+}
+
+static void mp_pdf_xy(mp_pdf_state *s, double x, double y, const char *tail, size_t length)
+{
+    mp_pdf_concat(s, &x, &y);
+    mp_buf_xy(s->b, x, y, s->precision, tail, length);
+}
+
+static void mp_pdf_moveto(mp_pdf_state *s, double x, double y)
+{
+    mp_pdf_xy(s, x, y, " m\n", 3);
+    s->x = x;
+    s->y = y;
+    s->op = 'm';
+    s->moves++;
+}
+
+static void mp_pdf_lineto(mp_pdf_state *s, double x, double y)
+{
+    if (s->optimize) {
+        double ex = x - s->x;
+        double ey = y - s->y;
+        if (s->op != 'm' && ex * ex + ey * ey <= s->skip) {
+            return;
+        } else {
+            int dx = mp_dir_1d(s->x, x, s->tolerance);
+            int dy = mp_dir_1d(s->y, y, s->tolerance);
+            if (s->op == 'l' && (
+                (s->dy == 0 && s->dx != 0 && dx == s->dx && mp_dir_1d(s->ay, y, s->tolerance) == 0) ||
+                (s->dx == 0 && s->dy != 0 && dy == s->dy && mp_dir_1d(s->ax, x, s->tolerance) == 0)
+            )) {
+                luaL_buffsub(s->b, luaL_bufflen(s->b) - s->start);
+            } else {
+                s->ax = s->x;
+                s->ay = s->y;
+                s->dx = dx;
+                s->dy = dy;
+            }
+            s->start = luaL_bufflen(s->b);
+        }
+    }
+    mp_pdf_xy(s, x, y, " l\n", 3);
+    s->x = x;
+    s->y = y;
+    s->op = 'l';
+}
+
+static void mp_pdf_dot(mp_pdf_state *s, double x, double y)
+{
+    mp_pdf_xy(s, x, y, " l\n", 3);
+    s->op = 'l';
+    s->dx = 0;
+    s->dy = 0;
+}
+
+static void mp_pdf_curveto(mp_pdf_state *s, double x1, double y1, double x2, double y2, double x, double y)
+{
+    if (s->optimize && mp_is_flat_cubic(s->x, s->y, x1, y1, x2, y2, x, y, s->tolerance * s->tolerance)) {
+        mp_pdf_lineto(s, x, y);
+    } else {
+        s->x = x;
+        s->y = y;
+        s->op = 'c';
+        mp_pdf_concat(s, &x1, &y1);
+        mp_pdf_concat(s, &x2, &y2);
+        mp_pdf_concat(s, &x, &y);
+        mp_buf_cubic(s->b, x1, y1, x2, y2, x, y, s->precision);
+    }
+}
+
+/*tex Four knots in a cycle and straight segments, the |rectangle| of |mplib_aux_push_path|. */
+
+static int mp_pdf_is_rectangle(mp_knot_object_node h, lua_Number bendtolerance)
+{
+    mp_knot_object_node p = h;
+    for (int i = 0; i < 4; i++) {
+        mp_knot_object_node n = p->next;
+        if (p->right_type == mp_endpoint_knot || (n == h) != (i == 3) || aux_is_curved_gr(p, n, bendtolerance)) {
+            return 0;
+        }
+        p = n;
+    }
+    return aux_is_rectange_gr(h);
+}
+
+/*tex
+    We return the string, whether the path is open, and |rectangle| (the string then has |re|),
+    |list| (curvature never) or |repeat| (curvature repeat, an empty string) or nothing for a
+    normal path. That is all that the backend needs to know, so it can do without a path table.
+
+    With a |transform| (|sx|, |rx|, |ry|, |sy|, |tx|, |ty| of the pen) we start with a |cm| and
+    write the points as |flushconcatpath| does, without optimizing and with lines for a rectangle
+    (we still report it as one, the backend then picks the same operators).
+*/
+
+static int mplib_aux_push_pdfpath(
     lua_State           *L,
     mp_knot_object_node  h,
     int                  ispen,
     lua_Number           bendtolerance,
     lua_Number           movetolerance,
     int                  curvature,
-    int                  mesh, 
-    int                  opt_lines
+    int                  mesh,
+    int                  optimize,
+    const double        *transform
 )
 {
-    luaL_Buffer b;
     (void) ispen;
-    (void) movetolerance;
     (void) mesh;
-
     if (! h) {
         lua_pushnil(L);
-        return;
-    }
-
-    luaL_buffinit(L, &b);
-
-    int    open          = mp_infer_open_path(h);
-    int    prec          = mp_choose_pdf_precision(h);
-    double skip_eps      = 0.0;
-           prec          = mp_prec_step_eps(prec, &skip_eps);
-    double skip_eps_sq   = skip_eps * skip_eps;
-    double tol           = (bendtolerance > 0.0) ? (double) bendtolerance : 0.0;
-    double tol_sq        = tol * tol;
-    int    always_curved = (curvature == mp_always_curvature_code);
-
-    if (curvature == mp_repeat_curvature_code) {
+        return 1;
+    } else if (curvature == mp_repeat_curvature_code) {
         lua_pushliteral(L, "");
-        return;
-    }
-
-    if (curvature == mp_never_curvature_code) {
-
-        mp_knot_object_node p = h;
-        int    iscycle   = 1;
-        int    count     = 0;
-        int    has_last  = 0;
-        double lastx     = 0.0;
-        double lasty     = 0.0;
-        int    last_is_l = 0;
-        int    lastdx    = 0;
-        int    lastdy    = 0;
-
-        do {
-            double x = p->x_coord;
-            double y = p->y_coord;
-            count++;
-            if (! has_last) {
-                mp_buf_xy(&b, x, y, prec, " m\n", 3);
-                lastx =    x;
-                lasty     = y;
-                has_last  = 1;
-                last_is_l = 0;
-            } else {
-                double dx_raw = x - lastx;
-                double dy_raw = y - lasty;
-                int skip = opt_lines && ((dx_raw * dx_raw + dy_raw * dy_raw) <= skip_eps_sq);
-                if (! skip) {
-                    if (opt_lines) {
-                        int dx = mp_dir_1d(lastx, x, tol);
-                        int dy = mp_dir_1d(lasty, y, tol);
-                        if (last_is_l && ((dy == 0 && lastdy == 0 && lastdx == dx) || (dx == 0 && lastdx == 0 && lastdy == dy))) {
-                            /* Note: luaL_Buffer does not edit previous line in place; emit updated l */
-                            mp_buf_xy(&b, x, y, prec, " l\n", 3);
-                            lastdx = dx;
-                            lastdy = dy;
-                        } else {
-                            mp_buf_xy(&b, x, y, prec, " l\n", 3);
-                            last_is_l = 1;
-                            lastdx    = dx;
-                            lastdy    = dy;
-                        }
-                    } else {
-                        mp_buf_xy(&b, x, y, prec, " l\n", 3);
-                        last_is_l = 1;
-                    }
-                    lastx = x;
-                    lasty = y;
-                }
+        lua_pushboolean(L, 0);
+        lua_push_key(repeat);
+        return 3;
+    } else {
+        int          open = 0;
+        int          kind = 0; /*tex 1: rectangle, 2: list */
+        luaL_Buffer  b;
+        mp_pdf_state s = { 0 };
+        double       half;
+        s.b         = &b;
+        s.precision = mp_prec_step_eps(mp_choose_pdf_precision(h), &half);
+        s.optimize  = optimize;
+        s.tolerance = bendtolerance > 0.0 ? (double) bendtolerance : 0.0;
+        s.skip      = half * half;
+        luaL_buffinit(L, &b);
+        if (transform && curvature != mp_never_curvature_code) {
+            s.concat   = 1;
+            s.optimize = 0;
+            s.sx       = transform[0];
+            s.rx       = transform[1];
+            s.ry       = transform[2];
+            s.sy       = transform[3];
+            s.divider  = s.sx * s.sy - s.rx * s.ry;
+            for (int i = 0; i < 6; i++) {
+                mp_buf_num(&b, transform[i], s.precision);
+                luaL_addchar(&b, ' ');
             }
-            if (p->right_type == mp_endpoint_knot) {
-                iscycle = 0;
-                break;
-            }
-            p = p->next;
-        } while (p && p != h);
-
-        if (count == 1 && open) {
-            mp_buf_xy(&b, h->x_coord, h->y_coord, prec, " l\n", 3);
-        } else if (! open && iscycle && has_last) {
-            double fx = h->x_coord;
-            double fy = h->y_coord;
-            if (fabs(fx - lastx) > tol || fabs(fy - lasty) > tol) {
-                mp_buf_xy(&b, fx, fy, prec, " l\n", 3);
-            }
+            luaL_addstring(&b, "cm\n");
         }
-        luaL_pushresult(&b);
-        return;
-    }
-
-    /* Standard knot path */
-    mp_knot_object_node p = h;
-    mp_knot_object_node q = NULL;
-
-    int    i        = 0;
-    int    has_last = 0;
-    double lastx    = 0.0;
-    double lasty    = 0.0;
-    char   lastop   = 0; /* 'm', 'l', 'c' */
-    int    lastdx   = 0, lastdy = 0;
-
-    do {
-        mp_knot_object_node n = p->next;
-
-        double x  = p->x_coord;
-        double y  = p->y_coord;
-        int    st = p->state;
-        int    rt = p->right_type;
-
-        if (! q || st == mp_begin_knot || st == mp_single_knot) {
-            mp_buf_xy(&b, x, y, prec, " m\n", 3);
-            lastx    = x;
-            lasty    = y;
-            has_last = 1;
-            lastop   = 'm';
-            lastdx   = 0;
-            lastdy   = 0;
-            if (st == mp_single_knot) {
-                mp_buf_xy(&b, x, y, prec, " l\n", 3);
-                lastop = 'l';
+        if (curvature == mp_never_curvature_code) {
+            /*tex A list of points, like |flushnormallist|, where one point is a dot. */
+            mp_knot_object_node p = h;
+            mp_pdf_moveto(&s, p->x_coord, p->y_coord);
+            if (p->right_type == mp_endpoint_knot || p->next == h) {
+                mp_pdf_dot(&s, p->x_coord, p->y_coord);
+            } else {
+                do {
+                    p = p->next;
+                    mp_pdf_lineto(&s, p->x_coord, p->y_coord);
+                } while (p->right_type != mp_endpoint_knot && p->next != h);
             }
+            open = p->right_type == mp_endpoint_knot;
+            kind = 2;
+        } else if (curvature != mp_always_curvature_code && mp_pdf_is_rectangle(h, bendtolerance) && ! s.concat) {
+            /*tex As |flushrectangularpath| does it. */
+            double w = h->next->next->x_coord - h->x_coord;
+            double v = h->next->next->y_coord - h->y_coord;
+            if (fabs(w) <= half) {
+                w = 0.0;
+            }
+            if (fabs(v) <= half) {
+                v = 0.0;
+            }
+            mp_buf_xy(&b, h->x_coord, h->y_coord, s.precision, " ", 1);
+            mp_buf_xy(&b, w, v, s.precision, " re\n", 4);
+            kind = 1;
         } else {
-            int is_curve = always_curved || aux_is_curved_gr(q, p, bendtolerance);
-            if (is_curve) {
-                double x1 = q->right_x, y1 = q->right_y;
-                double x2 = p->left_x,  y2 = p->left_y;
-                if (has_last && tol_sq > 0.0 && mp_is_flat_cubic(lastx, lasty, x1, y1, x2, y2, x, y, tol_sq)) {
-                    double dx_raw = x - lastx;
-                    double dy_raw = y - lasty;
-                    if (! (opt_lines && (lastop == 'l' || lastop == 'm') && (dx_raw * dx_raw + dy_raw * dy_raw) <= skip_eps_sq)) {
-                        int dx = opt_lines ? mp_dir_1d(lastx, x, tol) : 0;
-                        int dy = opt_lines ? mp_dir_1d(lasty, y, tol) : 0;
-                        if (opt_lines && lastop == 'l' && ((dy == 0 && lastdy == 0 && lastdx == dx) || (dx == 0 && lastdx == 0 && lastdy == dy))) {
-                            /* same axis and direction as previous 'l' */
-                        }
-                        mp_buf_xy(&b, x, y, prec, " l\n", 3);
-                        lastx  = x;
-                        lasty  = y;
-                        lastop = 'l';
-                        lastdx = dx;
-                        lastdy = dy;
-                    }
+            int always = curvature == mp_always_curvature_code;
+            int cycle  = 1;
+            int kept   = 0;
+            mp_knot_object_node p = h;
+            mp_knot_object_node q = h;    /*tex the knot visited before |p| */
+            mp_knot_object_node k = NULL; /*tex the knot kept before |p| */
+            do {
+                mp_knot_object_node n = p->next;
+                if (kept > 0 && p != h && n != h && aux_is_duplicate_gr(p, n, movetolerance) && (always || aux_is_curved_gr(p, n, bendtolerance))) {
+                    /*tex This is what |mplib_aux_push_path| does too. */
+                    n->left_x = p->left_x;
+                    n->left_y = p->left_y;
                 } else {
-                    mp_buf_cubic(&b, x1, y1, x2, y2, x, y, prec);
-                    lastx  = x;
-                    lasty  = y;
-                    lastop = 'c';
-                    lastdx = 0;
-                    lastdy = 0;
-                }
-            } else {
-                double dx_raw = x - lastx;
-                double dy_raw = y - lasty;
-                if (! (opt_lines && has_last && (lastop == 'l' || lastop == 'm') && (dx_raw * dx_raw + dy_raw * dy_raw) <= skip_eps_sq)) {
-                    int dx = opt_lines ? mp_dir_1d(lastx, x, tol) : 0;
-                    int dy = opt_lines ? mp_dir_1d(lasty, y, tol) : 0;
-                    if (opt_lines && lastop == 'l' && ((dy == 0 && lastdy == 0 && lastdx == dx) || (dx == 0 && lastdx == 0 && lastdy == dy))) {
-                        /* same axis and direction as previous 'l' */
-                    }
-                    mp_buf_xy(&b, x, y, prec, " l\n", 3);
-                    lastx  = x;
-                    lasty  = y;
-                    lastop = 'l';
-                    lastdx = dx;
-                    lastdy = dy;
-                }
-            }
-        }
-
-        i++;
-        if (rt == mp_endpoint_knot) {
-            break;
-        }
-        q = p;
-        p = n;
-    } while (p && p != h);
-
-    if (! open && has_last && p) {
-        mp_knot_object_node last_knot = p;
-        if (last_knot->state != mp_end_knot) {
-            double fx = h->x_coord;
-            double fy = h->y_coord;
-            int already_closed = (fabs(fx - lastx) <= tol) && (fabs(fy - lasty) <= tol);
-            if (! already_closed) {
-                if (h->state == mp_begin_knot) {
-                    mp_buf_xy(&b, fx, fy, prec, " m\n", 3);
-                } else if (h->state == mp_single_knot) {
-                    mp_buf_xy(&b, fx, fy, prec, " m\n", 3);
-                    mp_buf_xy(&b, fx, fy, prec, " l\n", 3);
-                } else {
-                    int closing_curve = always_curved || aux_is_curved_gr(last_knot, h, bendtolerance);
-                    if (closing_curve) {
-                        double x1 = last_knot->right_x, y1 = last_knot->right_y;
-                        double x2 = h->left_x,        y2 = h->left_y;
-                        if (tol_sq > 0.0 && mp_is_flat_cubic(lastx, lasty, x1, y1, x2, y2, fx, fy, tol_sq)) {
-                            mp_buf_xy(&b, fx, fy, prec, " l\n", 3);
-                        } else {
-                            mp_buf_cubic(&b, x1, y1, x2, y2, fx, fy, prec);
+                    int state = p->state;
+                    if (! k || state == mp_begin_knot || state == mp_single_knot) {
+                        mp_pdf_moveto(&s, p->x_coord, p->y_coord);
+                        if (state == mp_single_knot) {
+                            mp_pdf_dot(&s, p->x_coord, p->y_coord);
                         }
+                    } else if (always || aux_is_curved_gr(q, p, bendtolerance)) {
+                        mp_pdf_curveto(&s, k->right_x, k->right_y, p->left_x, p->left_y, p->x_coord, p->y_coord);
                     } else {
-                        mp_buf_xy(&b, fx, fy, prec, " l\n", 3);
+                        mp_pdf_lineto(&s, p->x_coord, p->y_coord);
                     }
+                    k = p;
+                    kept++;
+                    if (p->right_type == mp_endpoint_knot) {
+                        cycle = 0;
+                        break;
+                    }
+                }
+                q = p;
+                p = n;
+            } while (p != h);
+            open = ! cycle;
+            if (s.concat && curvature != mp_always_curvature_code && mp_pdf_is_rectangle(h, bendtolerance)) {
+                kind = 1;
+            }
+            if (! cycle) {
+                if (kept == 1) {
+                    mp_pdf_dot(&s, h->x_coord, h->y_coord);
+                }
+            } else if (k->state == mp_end_knot) {
+                /*tex Nothing to close (potrace-001.tex). */
+            } else if (h->state == mp_begin_knot) {
+                if (! optimize) {
+                    /*tex A moveto that draws nothing (but |h S| can make it a dot). */
+                    mp_pdf_moveto(&s, h->x_coord, h->y_coord);
+                }
+            } else if (h->state == mp_single_knot) {
+                mp_pdf_moveto(&s, h->x_coord, h->y_coord);
+                mp_pdf_dot(&s, h->x_coord, h->y_coord);
+            } else {
+                /*tex
+                    With one subpath |h| goes back to |h|, otherwise to the last moveto. A single
+                    knot keeps its line, because not all renderers paint |m h| as a dot.
+                */
+                int closes = optimize && s.moves == 1 && kept > 1;
+                if (always || (kept > 1 && aux_is_curved_gr(q, h, bendtolerance))) {
+                    if (! (closes && mp_is_flat_cubic(s.x, s.y, k->right_x, k->right_y, h->left_x, h->left_y, h->x_coord, h->y_coord, s.tolerance * s.tolerance))) {
+                        mp_pdf_curveto(&s, k->right_x, k->right_y, h->left_x, h->left_y, h->x_coord, h->y_coord);
+                    }
+                } else if (! closes) {
+                    mp_pdf_lineto(&s, h->x_coord, h->y_coord);
+                }
+                if (closes) {
+                    luaL_addstring(&b, "h\n");
                 }
             }
         }
-    } else if (open && i == 1) {
-        mp_buf_xy(&b, h->x_coord, h->y_coord, prec, " l\n", 3);
+        /*tex The caller joins with newlines, so we drop the last one. */
+        luaL_buffsub(&b, 1);
+        luaL_pushresult(&b);
+        lua_pushboolean(L, open);
+        switch (kind) {
+            case 1:  lua_push_key(rectangle); break;
+            case 2:  lua_push_key(list);      break;
+            default: lua_pushnil(L);          break;
+        }
+        return 3;
     }
-
-    luaL_pushresult(&b);
 }
 
 static int mplib_object_getpath(lua_State *L)
@@ -4297,12 +4335,21 @@ static int mplib_object_getpath(lua_State *L)
         lua_Number bendtolerance = mplib_aux_get_bend_tolerance(L, 1);
         lua_Number movetolerance = mplib_aux_get_move_tolerance(L, 1);
         int        optimize      = lua_toboolean(L, 4);
+        double     transform[6];
+        int        concat        = lua_type(L, 5) == LUA_TTABLE;
+        if (concat) {
+            for (int i = 0; i < 6; i++) {
+                lua_rawgeti(L, 5, i + 1);
+                transform[i] = (double) lua_tonumber(L, -1);
+                lua_pop(L, 1);
+            }
+        }
 
         if (h->type == mp_fill_code || h->type == mp_stroked_code) {
             mp_shape_object    *sh = (mp_shape_object *) h;
             mp_knot_object_node p  = want_htap ? sh->htap : sh->path;
             if (want_pdf) {
-                mplib_aux_push_pdfpath(L, p, MPLIB_PATH, bendtolerance, movetolerance, sh->curvature, sh->mesh, optimize);
+                return mplib_aux_push_pdfpath(L, p, MPLIB_PATH, bendtolerance, movetolerance, sh->curvature, sh->mesh, optimize, concat ? transform : NULL);
             } else {
                 mplib_aux_push_path(L, p, MPLIB_PATH, bendtolerance, movetolerance, sh->curvature, sh->mesh);
             }
@@ -4311,7 +4358,7 @@ static int mplib_object_getpath(lua_State *L)
             mp_start_object    *st = (mp_start_object *) h;
             mp_knot_object_node p  = want_htap ? NULL : st->path;
             if (want_pdf) {
-                mplib_aux_push_pdfpath(L, p, MPLIB_PATH, bendtolerance, movetolerance, -1, -1, optimize);
+                return mplib_aux_push_pdfpath(L, p, MPLIB_PATH, bendtolerance, movetolerance, -1, -1, optimize, NULL);
             } else {
                 mplib_aux_push_path(L, p, MPLIB_PATH, bendtolerance, movetolerance, -1, -1);
             }
@@ -4508,20 +4555,22 @@ static int mplib_aux_pen_info_table(lua_State *L, struct mp_graphic_object *hh)
     return 1;
 }
     
-static int mplib_aux_shape_table(lua_State *L, struct mp_shape_object *h, lua_Number bendtolerance, lua_Number movetolerance)
+static int mplib_aux_shape_table(lua_State *L, struct mp_shape_object *h, lua_Number bendtolerance, lua_Number movetolerance, int nopath)
 {
  // lua_createtable(L, 0, 16);
     lua_createtable(L, 0, 20); /*tex We add 4 slots slack as we can add some more in the backend. */
     lua_push_key(type);
     lua_push_key_by_index(mplib_values_type[h->type]);
     lua_rawset(L, -3);
-    lua_push_key(path);
-    mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh);
-    lua_rawset(L, -3);
-    if (h->htap) { 
-        lua_push_key(htap);
-        mplib_aux_push_path(L, h->htap, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh);
+    if (! nopath) {
+        lua_push_key(path);
+        mplib_aux_push_path(L, h->path, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh);
         lua_rawset(L, -3);
+        if (h->htap) { 
+            lua_push_key(htap);
+            mplib_aux_push_path(L, h->htap, MPLIB_PATH, bendtolerance, movetolerance, h->curvature, h->mesh);
+            lua_rawset(L, -3);
+        }
     }
     if (h->pen) { 
         lua_push_key(pen);
@@ -4597,7 +4646,7 @@ static int mplib_object_getdata(lua_State *L)
         switch (h->type) {
             case mp_fill_code:
             case mp_stroked_code:
-                return mplib_aux_shape_table(L, (mp_shape_object *) h, bendtolerance, movetolerance);
+                return mplib_aux_shape_table(L, (mp_shape_object *) h, bendtolerance, movetolerance, lua_toboolean(L, 2));
             case mp_start_clip_code:
             case mp_start_group_code:
             case mp_start_bounds_code:

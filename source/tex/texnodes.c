@@ -1000,6 +1000,7 @@ void lmt_nodelib_initialize(void) {
     lmt_interface.par_data[par_emergency_right_skip_code   ] = (par_info) { .cmd = internal_glue_cmd,      .chr = emergency_right_skip_code,    .category = par_emergency_category           };
     lmt_interface.par_data[par_adjust_spacing_code         ] = (par_info) { .cmd = internal_integer_cmd,   .chr = adjust_spacing_code,          .category = par_adjust_category              };
     lmt_interface.par_data[par_protrude_chars_code         ] = (par_info) { .cmd = internal_integer_cmd,   .chr = protrude_chars_code,          .category = par_protrude_category            };
+    lmt_interface.par_data[par_protrusion_factor_code      ] = (par_info) { .cmd = internal_integer_cmd,   .chr = protrusion_factor_code,       .category = par_protrude_category            };
     lmt_interface.par_data[par_pre_tolerance_code          ] = (par_info) { .cmd = internal_integer_cmd,   .chr = pre_tolerance_code,           .category = par_tolerance_category           };
     lmt_interface.par_data[par_tolerance_code              ] = (par_info) { .cmd = internal_integer_cmd,   .chr = tolerance_code,               .category = par_tolerance_category           };
     lmt_interface.par_data[par_emergency_stretch_code      ] = (par_info) { .cmd = internal_dimension_cmd, .chr = emergency_stretch_code,       .category = par_stretch_category             };
@@ -4528,6 +4529,7 @@ static halfword tex_aux_internal_to_par_code(halfword cmd, halfword index) {
                 case hang_after_code             : return par_hang_after_code;
                 case adjust_spacing_code         : return par_adjust_spacing_code;
                 case protrude_chars_code         : return par_protrude_chars_code;
+                case protrusion_factor_code      : return par_protrusion_factor_code;
                 case pre_tolerance_code          : return par_pre_tolerance_code;
                 case tolerance_code              : return par_tolerance_code;
                 case looseness_code              : return par_looseness_code;
@@ -4640,6 +4642,7 @@ halfword tex_get_par_par(halfword p, halfword what)
         case par_adjust_spacing_code:          return set ? par_adjust_spacing(p)          : adjust_spacing_par;
         case par_adj_demerits_code:            return set ? par_adj_demerits(p)            : adj_demerits_par;
         case par_protrude_chars_code:          return set ? par_protrude_chars(p)          : protrude_chars_par;
+        case par_protrusion_factor_code:       return set ? par_protrusion_factor(p)       : protrusion_factor_par;
         case par_line_penalty_code:            return set ? par_line_penalty(p)            : line_penalty_par;
         case par_double_hyphen_demerits_code:  return set ? par_double_hyphen_demerits(p)  : double_hyphen_demerits_par;
         case par_final_hyphen_demerits_code:   return set ? par_final_hyphen_demerits(p)   : final_hyphen_demerits_par;
@@ -5002,6 +5005,9 @@ void tex_snapshot_par(halfword p, halfword what)
         }
         if (tex_par_to_be_set(what, par_protrude_chars_code)) {
             par_protrude_chars(p) = unset ? null : protrude_chars_par;
+        }
+        if (tex_par_to_be_set(what, par_protrusion_factor_code)) {
+            par_protrusion_factor(p) = unset ? null : protrusion_factor_par;
         }
         if (tex_par_to_be_set(what, par_pre_tolerance_code)) {
             par_pre_tolerance(p) = unset ? null : pre_tolerance_par;

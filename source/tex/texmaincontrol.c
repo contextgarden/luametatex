@@ -6873,10 +6873,11 @@ void tex_assign_internal_integer_value(int a, halfword p, int val)
         case protrude_chars_code:
             if (val < protrude_chars_off) {
                 val = protrude_chars_off;
-            }
-            else if (val > protrude_chars_all) {
+            } else if (val > protrude_chars_all) {
                 val = protrude_chars_all;
             }
+            goto DEFINE; /* par property */
+        case protrusion_factor_code:
             goto DEFINE; /* par property */
         case glyph_options_code:
             val &= glyph_option_valid;
@@ -7781,6 +7782,7 @@ void tex_initialize_variables(void)
         adjust_spacing_step_par = -1;
         adjust_spacing_stretch_par = -1;
         adjust_spacing_shrink_par = -1;
+        protrusion_factor_par = scaling_factor;
         space_skip_factor_par = scaling_factor;
         math_double_script_mode_par = -1, 
         math_glue_mode_par = default_math_glue_mode; 

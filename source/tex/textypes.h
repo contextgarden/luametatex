@@ -854,6 +854,7 @@ typedef struct line_break_properties {
     halfword looseness;
     halfword adjust_spacing;
     halfword protrude_chars;
+    halfword protrusion_factor;
     halfword adj_demerits;
     halfword max_adj_demerits;
     halfword line_penalty;

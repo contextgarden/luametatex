@@ -542,6 +542,7 @@ typedef enum int_codes {
     local_hang_after_code,
     adjust_spacing_code,
     protrude_chars_code,
+    protrusion_factor_code,
     glyph_options_code,
     discretionary_options_code,
     overload_mode_code,
@@ -1667,6 +1668,7 @@ extern void tex_word_define        (int g, halfword p, halfword w);
 # define pre_short_inline_penalty_par     integer_parameter(pre_short_inline_penalty_code)
 # define pre_tolerance_par                integer_parameter(pre_tolerance_code)
 # define protrude_chars_par               integer_parameter(protrude_chars_code)
+# define protrusion_factor_par            integer_parameter(protrusion_factor_code)
 # define right_hyphen_min_par             integer_parameter(right_hyphen_min_code)
 # define right_twin_demerits_par          integer_parameter(right_twin_demerits_code)
 # define saving_hyph_codes_par            integer_parameter(saving_hyph_codes_code)

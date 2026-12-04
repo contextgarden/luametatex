@@ -55,7 +55,7 @@
 
 */
 
-# define luametatex_format_fingerprint 742
+# define luametatex_format_fingerprint 743
 
 typedef enum dump_statistics {
     dump_stat_fingerprint,

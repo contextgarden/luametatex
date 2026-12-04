@@ -2953,6 +2953,7 @@ typedef enum par_codes {                   /* extrahyphenpenalty : in parpass   
     par_emergency_right_skip_code,
     par_adjust_spacing_code,               /* parpass */
     par_protrude_chars_code,
+    par_protrusion_factor_code,
     par_pre_tolerance_code,
     par_tolerance_code,                    /* parpass */
     par_emergency_stretch_code,            /* parpass */ /* dimension */
@@ -3154,6 +3155,7 @@ typedef enum par_fillmodes {
 # define par_line_snapping(a)            memtwo(a,35)
 # define par_par_fill_mode(a)            memone(a,35) /* can be single */
 # define par_hyphen_demerits(a)          memtwo(a,36)
+# define par_protrusion_factor(a)        memone(a,36) 
 
 /*
     At some point we will have this (array with double values), depends on the outcome of an

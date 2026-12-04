@@ -870,6 +870,7 @@ packaging_state_info lmt_packaging_state = {
     .pre_migrate_tail       = null,
     .last_leftmost_char     = null,
     .last_rightmost_char    = null,
+    .last_protrusion_factor = 0,
     .pack_begin_line        = 0,
  /* .active_height          = { 0 }, */
     .previous_char_ptr      = null,
@@ -1226,8 +1227,11 @@ scaled tex_right_marginkern(halfword p, int strict)
 
 */
 
-scaled tex_char_protrusion(halfword p, int side, int mode)
+/* todo : tex_aux_scale_1000(v, factor) */
+
+scaled tex_char_protrusion(halfword p, int side, int mode, scaled factor) 
 {
+    lmt_packaging_state.last_protrusion_factor = factor;
     if (side == left_margin_kern_subtype) {
         lmt_packaging_state.last_leftmost_char = null;
     } else {
@@ -1238,11 +1242,13 @@ scaled tex_char_protrusion(halfword p, int side, int mode)
     } else if (side == left_margin_kern_subtype) {
         scaled full = (mode & protrude_chars_full_left) ? tex_char_full_protrusion_from_glyph(p, protrusion_left_full_tag, protrusion_left_full_character_control_code) : 0;
         lmt_packaging_state.last_leftmost_char = p;
-        return full ? full : (mode & protrude_chars_left) ? tex_char_left_protrusion_from_glyph(p) : 0;
+     // return full ? full : (mode & protrude_chars_left) ? tex_char_left_protrusion_from_glyph(p) : 0;
+        return full ? full : (mode & protrude_chars_left) ? tex_aux_scale_1000(tex_char_left_protrusion_from_glyph(p),factor) : 0;
     } else {
         scaled full = (mode & protrude_chars_full_right) ? tex_char_full_protrusion_from_glyph(p, protrusion_right_full_tag, protrusion_right_full_character_control_code) : 0;
         lmt_packaging_state.last_rightmost_char = p;
-        return full ? full : (mode & protrude_chars_right) ? tex_char_right_protrusion_from_glyph(p) : 0;
+     // return full ? full : (mode & protrude_chars_right) ? tex_char_right_protrusion_from_glyph(p) : 0;
+        return full ? full : (mode & protrude_chars_right) ? tex_aux_scale_1000(tex_char_right_protrusion_from_glyph(p),factor) : 0;
     }
 }
 

@@ -1314,6 +1314,7 @@ make_lua_key_alias(L, key_protected, "protected");\
 make_lua_key(L, protected_call);\
 make_lua_key(L, protrudechars);\
 make_lua_key(L, protrusion);\
+make_lua_key(L, protrusionfactor);\
 make_lua_key(L, ptr);\
 make_lua_key(L, punctuation);\
 make_lua_key(L, quad);\
