@@ -1910,6 +1910,12 @@ static void tex_check_protrusion_shortfall(halfword breakpoint, halfword first, 
             if lmt_unlikely(node_next(other) != current) {
                 tex_normal_error("linebreak", "the node list is messed up");
             }
+        } else {
+            /*tex The final break is at the end of the list, where we start before the parfill glue, as in |post_line_break|. */
+            other = tex_tail_of_node_list(left);
+            if (node_type(other) == glue_node && node_subtype(other) == par_fill_right_skip_glue) {
+                other = node_prev(other);
+            }
         }
         /*tex
 

@@ -234,6 +234,7 @@ typedef struct mp_knot_data {
     unsigned char right_type;
     unsigned char originator;
     unsigned char state;
+    unsigned char closed;        /* this knot ends a cycle that |&&| opened, so the subpath is closed */
     signed   int  info;
     /* we now have some 3 bytes slack that we can use */
 } mp_knot_data;
@@ -254,6 +255,7 @@ typedef struct mp_knot_object {
     unsigned char           right_type;
     unsigned char           originator;
     unsigned char           state;
+    unsigned char           closed;
     signed int              info;
 } mp_knot_object;
 
@@ -344,7 +346,7 @@ typedef struct mp_shape_object {
     unsigned char              linecap;
     unsigned char              padding_0; /* pen_type */
     unsigned char              curvature;
-    unsigned char              padding_1;
+    unsigned char              accuracy;  /* decimals in the backend, zero: let it decide */
  // unsigned char              padding_2;
  // unsigned char              padding_3;
     short                      mesh;
@@ -964,6 +966,7 @@ typedef enum mp_with_codes {
     mp_with_linejoin_code,
     mp_with_miterlimit_code,
     mp_with_curvature_code,
+    mp_with_accuracy_code,
     mp_with_mesh_code,
     mp_with_bytemap_code,
     mp_with_maskmap_code,
@@ -1608,7 +1611,7 @@ typedef struct mp_shape_node_data {
     unsigned char              linecap;
     unsigned char              pen_type;
     unsigned char              curvature;
-    unsigned char              padding_1;
+    unsigned char              accuracy;
     short                      bytemap;
     short                      maskmap;
     short                      mesh;

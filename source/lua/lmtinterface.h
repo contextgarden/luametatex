@@ -1720,6 +1720,7 @@ make_lua_key_alias(L, string_buffer_instance,   STRING_BUFFER_METATABLE_INSTANCE
 /* */\
 /*          (L, close); */\
 make_lua_key(L, bytemap);\
+make_lua_key(L, closed);\
 make_lua_key(L, color);\
 make_lua_key(L, curl);\
 make_lua_key(L, curled);\
@@ -1772,6 +1773,7 @@ make_lua_key(L, path);\
 make_lua_key(L, pen);\
 make_lua_key(L, pentype);\
 make_lua_key(L, peninfo);\
+make_lua_key(L, polygonal);\
 make_lua_key(L, postscript);\
 make_lua_key(L, prescript);\
 make_lua_key(L, primary);\

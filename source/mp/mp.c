@@ -927,6 +927,7 @@ code when we make then the same. Todo: use char for some.
 # define mp_set_linecap(A,B)    ((mp_shape_node) (A))->linecap = (unsigned char) (B)
 # define mp_set_linejoin(A,B)   ((mp_shape_node) (A))->linejoin = (unsigned char) (B)
 # define mp_set_curvature(A,B)  ((mp_shape_node) (A))->curvature = (unsigned char) (B)
+# define mp_set_accuracy(A,B)   ((mp_shape_node) (A))->accuracy = (unsigned char) (B)
 # define mp_set_mesh(A,B)       ((mp_shape_node) (A))->mesh = (short) (B)
 # define mp_set_bytemap(A,B)    ((mp_shape_node) (A))->bytemap = (short) (B)
 # define mp_set_maskmap(A,B)    ((mp_shape_node) (A))->maskmap = (short) (B)
@@ -1759,6 +1760,7 @@ can do that, but we keep the number.
 # define graphic_maskmap_nz_val(A) (A)->maskmapnz
 # define graphic_miterlimit_val(A) (A)->miterlimit
 # define graphic_curvature_val(A)  (A)->curvature
+# define graphic_accuracy_val(A)   (A)->accuracy
 # define graphic_mesh_val(A)       (A)->mesh
 # define graphic_pre_script(A)     (A)->pre_script
 # define graphic_post_script(A)    (A)->post_script
@@ -9352,6 +9354,7 @@ static mp_node mp_new_shape_node(MP mp, mp_knot p, int type)
     }
     /* */
     t->curvature = mp_default_curvature_code;
+    t->accuracy = 0;
     t->bytemap = -1; /* mp_no_bytemap_signal */
     t->maskmap = -1; /* mp_no_bytemap_signal */
     /* */
@@ -14657,6 +14660,7 @@ const char *mp_cmd_mod_string(MP mp, int c, int m)
                 case mp_with_linejoin_code           : return "withlinejoin";
                 case mp_with_miterlimit_code         : return "withmiterlimit";
                 case mp_with_curvature_code          : return "withcurvature";
+                case mp_with_accuracy_code           : return "withaccuracy";
                 case mp_with_mesh_code               : return "withmesh";
                 case mp_with_bytemap_code            : return "withbytemap";
                 case mp_with_maskmap_code            : return "withmaskmap";
@@ -28518,6 +28522,11 @@ static void complain_invalid_with_list(MP mp, mp_with_codes t)
                 "Next time say 'withcurvature <known numeric expression>'; I'll ignore the bad\n"
                 "'with' clause and look for another.";
             break;
+        case mp_with_accuracy_code:
+            hlp =
+                "Next time say 'withaccuracy <known numeric expression>'; I'll ignore the bad\n"
+                "'with' clause and look for another.";
+            break;
         case mp_with_mesh_code:
             hlp =
                 "Next time say 'withmesh <known numeric expression>'; I'll ignore the bad\n"
@@ -28602,6 +28611,7 @@ static void mp_scan_with_list(MP mp, mp_node p, mp_node pstop)
     int linecap = -1;
     int linejoin = -1;
     int curvature = -1;
+    int accuracy = -1;
     int mesh = -1;
     int bytemap = -1;
     int maskmap = -1;
@@ -29000,6 +29010,23 @@ static void mp_scan_with_list(MP mp, mp_node p, mp_node pstop)
                         }
                 }
                 break;
+            case mp_with_accuracy_code:
+                switch (cur_exp_type) {
+                    case mp_known_type:
+                        {
+                            /*tex The number of decimals in the backend, zero lets it decide. */
+                            accuracy = (int) mp_round_unscaled(cur_exp_value_number);
+                            accuracy = accuracy < 0 ? 0 : (accuracy > 9 ? 9 : accuracy);
+                            cur_exp_type = mp_vacuous_type;
+                            break;
+                        }
+                    default:
+                        {
+                            complain_invalid_with_list(mp, t);
+                            goto CONTINUE;
+                        }
+                }
+                break;
             case mp_with_mesh_code:
                 switch (cur_exp_type) {
                     case mp_known_type:
@@ -29187,6 +29214,20 @@ static void mp_scan_with_list(MP mp, mp_node p, mp_node pstop)
                 case mp_fill_node_type:
                 case mp_stroked_node_type:
                     mp_set_curvature(q, curvature);
+                    break;
+                default:
+                    break;
+            }
+            q = q->link;
+        }
+    }
+    if (accuracy >= 0) {
+        mp_node q = p;
+        while (q != NULL) {
+            switch (q->type) {
+                case mp_fill_node_type:
+                case mp_stroked_node_type:
+                    mp_set_accuracy(q, accuracy);
                     break;
                 default:
                     break;
@@ -30034,6 +30075,7 @@ static mp_knot_object_node mp_export_knot(MP mp, mp_knot p)
     q->info       = p->info;
     q->originator = p->originator;
     q->state      = p->state;
+    q->closed     = p->closed;
     q->prev       = NULL;
     q->next       = NULL;
     return q;
@@ -30185,6 +30227,7 @@ static mp_edge_object_node mp_graphic_export(MP mp, mp_edge_header_node h)
                     mp_graphic_export_scripts(tf, p);
                     graphic_linejoin_val(tf) = p0->linejoin;
                     graphic_curvature_val(tf) = p0->curvature;
+                    graphic_accuracy_val(tf) = p0->accuracy;
                     graphic_mesh_val(tf) = p0->mesh;
                     graphic_stacking_val(tf) = p0->stacking;
                     graphic_bytemap_val(tf) = mp_bytemap_get_value(mp, p0->bytemap, &(graphic_bytemap_nx_val(tf)), &(graphic_bytemap_ny_val(tf)), &(graphic_bytemap_nz_val(tf)));
@@ -30220,6 +30263,7 @@ static mp_edge_object_node mp_graphic_export(MP mp, mp_edge_header_node h)
                     graphic_linejoin_val(ts) = p0->linejoin;
                     graphic_miterlimit_val(ts) = mp_number_to_double(p0->miterlimit);
                     graphic_curvature_val(ts) = p0->curvature;
+                    graphic_accuracy_val(ts) = p0->accuracy;
                     graphic_mesh_val(ts) = p0->mesh;
                     graphic_linecap_val(ts) = p0->linecap;
                     graphic_stacking_val(ts) = p0->stacking;
@@ -31681,11 +31725,16 @@ static int mp_scan_path(MP mp)
             {
                 path_p = cur_exp_knot;
                 path_q = mp_prev_knot(path_p);
-                /*tex Open up a cycle. */
+                /*tex
+                    Open up a cycle. The copy of the first knot ends the subpath, and when |&&|
+                    follows it stays the end, so we mark it: the backend can then close the
+                    subpath (a join instead of two caps). Any other join clears the mark.
+                */
                 if (mp_left_type(path_p) != mp_endpoint_knot) {
                     mp_knot r = mp_copy_knot(mp, path_p);
                     mp_prev_knot(r) = path_q;
                     mp_next_knot(path_q) = r;
+                    r->closed = mp_knotstate(path_p) == mp_regular_knot;
                     path_q = r;
                 }
                 break;
@@ -32017,10 +32066,13 @@ static int mp_scan_path(MP mp)
             pp = cur_exp_knot;
             qq = mp_prev_knot(pp);
             if (mp_left_type(pp) != mp_endpoint_knot) {
-                /*tex Open up a cycle. */
+                /*tex Open up a cycle, and mark the copy when the cycle starts a subpath. */
                 mp_knot r = mp_copy_knot(mp, pp);
                 mp_prev_knot(r) = qq;
                 mp_next_knot(qq) = r;
+                r->closed = command == mp_ampersand_command
+                    && (operation == mp_just_append_operation || operation == mp_tolerant_append_operation)
+                    && mp_knotstate(pp) == mp_regular_knot;
                 qq = r;
             }
         }
@@ -32133,6 +32185,7 @@ static int mp_scan_path(MP mp)
         switch (operation) {
             case mp_concat_operation:
                 {
+                    path_q->closed = 0;
                     if (mp_left_type(path_q) == mp_open_knot && mp_right_type(path_q) == mp_open_knot) {
                         mp_left_type(path_q) = mp_curl_knot;
                         mp_set_number_to_unity(path_q->left_curl);
@@ -32176,6 +32229,7 @@ static int mp_scan_path(MP mp)
             qq = path_q;
         }
     } else {
+        path_q->closed = 0;
         /*tex
             Plug an opening in |mp_right_type(q)|, if possible.
         */
@@ -32746,6 +32800,7 @@ static void mp_initialize_primitives(MP mp)
     mp_primitive(mp, mp_origin_luatex,     mp_legacy_unset,    "withrgbcolor",          mp_with_option_command,      mp_with_rgb_model_code);
     mp_primitive(mp, mp_origin_luatex,     mp_legacy_unset,    "withcmykcolor",         mp_with_option_command,      mp_with_cmyk_model_code);
     mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withcurvature",         mp_with_option_command,      mp_with_curvature_code);
+    mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withaccuracy",          mp_with_option_command,      mp_with_accuracy_code);
     mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withmesh",              mp_with_option_command,      mp_with_mesh_code);
     mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withbytemap",           mp_with_option_command,      mp_with_bytemap_code);
     mp_primitive(mp, mp_origin_luametatex, mp_legacy_unset,    "withmaskmap",           mp_with_option_command,      mp_with_maskmap_code);

@@ -6878,6 +6878,14 @@ void tex_assign_internal_integer_value(int a, halfword p, int val)
             }
             goto DEFINE; /* par property */
         case protrusion_factor_code:
+            if lmt_unlikely(val < min_space_skip_factor || val > max_space_skip_factor) {
+                tex_handle_error(
+                    normal_error_type,
+                    "Invalid \\protrusionfactor%h",
+                    "The value for \\protrusionfactor has to be between " LMT_TOSTRING(min_protrusion_factor) " and " LMT_TOSTRING(max_protrusion_factor) "."
+                );
+                val = max_limited_scale;
+            }
             goto DEFINE; /* par property */
         case glyph_options_code:
             val &= glyph_option_valid;

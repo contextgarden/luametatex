@@ -103,7 +103,6 @@ typedef struct packaging_state_info {
     halfword pre_migrate_tail;
     halfword last_leftmost_char;
     halfword last_rightmost_char;
-    halfword last_protrusion_factor;
     int      pack_begin_line;
     halfword previous_char_ptr;
     scaled   font_expansion_ratio;

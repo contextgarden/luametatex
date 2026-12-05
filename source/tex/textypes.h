@@ -361,6 +361,8 @@ extern halfword tex_badness(
 # define max_parameter_index                     15
 # define min_space_skip_factor                    0
 # define max_space_skip_factor                 5000 /*tex Maybe less */
+# define min_protrusion_factor                    0
+# define max_protrusion_factor                 5000 /*tex Maybe less */
 
 # define clipped_scale_factor(f) (f < min_scale_factor ? min_scale_factor : f > max_scale_factor ? max_scale_factor : f)
 
