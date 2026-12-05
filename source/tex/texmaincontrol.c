@@ -6878,7 +6878,7 @@ void tex_assign_internal_integer_value(int a, halfword p, int val)
             }
             goto DEFINE; /* par property */
         case protrusion_factor_code:
-            if lmt_unlikely(val < min_space_skip_factor || val > max_space_skip_factor) {
+            if lmt_unlikely(val < min_protrusion_factor || val > max_protrusion_factor) {
                 tex_handle_error(
                     normal_error_type,
                     "Invalid \\protrusionfactor%h",

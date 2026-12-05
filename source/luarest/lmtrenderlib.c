@@ -1738,14 +1738,15 @@ startitem
 \stopitem
 
 \startitem
-    \type{xheight = 0}, \type{left_reach = 0} and \type{right_reach = 0}: When
-    \type{xheight} is set (in font units, for a bitmap rendered with \type{max_height} and
-    \type{max_depth} so that all glyphs share a scale), \type{left_white} and
-    \type{right_white} report the mean white between the edges of the advance box and the
-    ink, per row from the baseline up to the x-height, in font units. A row without ink is
-    white over the full width and in a row with ink at most the reach of that side counts
-    when set, so that ink that is near defines the edge. The other results are not
-    affected.
+    \type{xheight = 0}, \type{left_reach = 0}, \type{right_reach = 0}, \type{left_blank = 0}
+    and \type{right_blank = 0}: When \type{xheight} is set (in font units, for a bitmap
+    rendered with \type{max_height} and \type{max_depth} so that all glyphs share a scale),
+    \type{left_white} and \type{right_white} report the mean white between the edges of the
+    advance box and the ink, per row from the baseline up to the x-height, in font units. A
+    row without ink is white over the full width, but at most the blank of that side when
+    set, so that a wide glyph with little ink, like a dash, does not count its width. In a
+    row with ink at most the reach of that side counts when set, so that ink that is near
+    defines the edge. The other results are not affected.
 \stopitem
 
 \startitem
@@ -1783,6 +1784,8 @@ static int renderlib_protrusion(lua_State *L)
     double xheight        = lua_opt_field_num(L, options_idx, "xheight",        0.0);
     double left_reach     = lua_opt_field_num(L, options_idx, "left_reach",     0.0);
     double right_reach    = lua_opt_field_num(L, options_idx, "right_reach",    0.0);
+    double left_blank     = lua_opt_field_num(L, options_idx, "left_blank",     0.0);
+    double right_blank    = lua_opt_field_num(L, options_idx, "right_blank",    0.0);
 
     int flip_y = 1;
     int rows   = 0;
@@ -1807,6 +1810,8 @@ static int renderlib_protrusion(lua_State *L)
     if (xheight        < 0.0) { xheight        = 0.0; }
     if (left_reach     < 0.0) { left_reach     = 0.0; }
     if (right_reach    < 0.0) { right_reach    = 0.0; }
+    if (left_blank     < 0.0) { left_blank     = 0.0; }
+    if (right_blank    < 0.0) { right_blank    = 0.0; }
 
     int threshold_byte = (int) lround(ink_threshold * 255.0);
     int nx             = bm->nx;
@@ -1887,6 +1892,9 @@ static int renderlib_protrusion(lua_State *L)
                     w_r = bm->advance - ((double) (r_x + 1 - bm->ox)) / bm->scale;
                     if (left_reach  > 0.0 && w_l > left_reach ) { w_l = left_reach;  }
                     if (right_reach > 0.0 && w_r > right_reach) { w_r = right_reach; }
+                } else {
+                    if (left_blank  > 0.0 && w_l > left_blank ) { w_l = left_blank;  }
+                    if (right_blank > 0.0 && w_r > right_blank) { w_r = right_blank; }
                 }
                 left_white  += w_l;
                 right_white += w_r;
