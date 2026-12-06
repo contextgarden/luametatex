@@ -5078,6 +5078,9 @@ void tex_run_math_fraction(void)
                     break;
                 }
         }
+# if use_matcher
+        keyword_matcher *matcher; /* not local below because osx compilation fails */
+# endif
         switch (code) {
             /*tex We can't have keyword here because of compatibility reasons. */
             case math_above_code:
@@ -5114,7 +5117,7 @@ void tex_run_math_fraction(void)
 
 # if use_matcher
 
-                    keyword_matcher *matcher = &lmt_matchers[mathfraction_matcher];
+                    matcher = &lmt_matchers[mathfraction_matcher];
 
                     while (1) {
                         switch (tex_matcher_use(matcher, 1)) {
