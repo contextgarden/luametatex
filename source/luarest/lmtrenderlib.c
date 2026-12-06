@@ -1750,6 +1750,14 @@ startitem
 \stopitem
 
 \startitem
+    \type{top = false} and \type{bottom = false}: With \type{xheight} set, the band also
+    takes the rows above the x-height (below the baseline) as long as they have ink, for a
+    glyph that has ink in the lowest (highest) quarter of the band: the rest of a capital or
+    an ascender (a descender), but not an accent or the dot of an i, and not a quote (a
+    comma).
+\stopitem
+
+\startitem
     \type{rows = false}: With \type{xheight} set, also return the rows of that band as
     \type{rows}, each with \type{y} (the middle of the row above the baseline), \type{left}
     and \type{right} (the white as counted), in font units, for visualizing.
@@ -1758,6 +1766,13 @@ startitem
 \stopitemize
 
 */
+
+/* The baseline is at row oy and the origin at column ox, so this is in font units. */
+
+static inline double protrusion_row_u(bytemap_data *bm, int y, int flip_y)
+{
+    return (flip_y ? ((double) bm->oy - y - 0.5) : (y + 0.5 - (double) bm->oy)) / bm->scale;
+}
 
 static int renderlib_protrusion(lua_State *L)
 {
@@ -1789,6 +1804,8 @@ static int renderlib_protrusion(lua_State *L)
 
     int flip_y = 1;
     int rows   = 0;
+    int top    = 0;
+    int bottom = 0;
     if (options_idx) {
         lua_getfield(L, options_idx, "flip_y");
         if (lua_type(L, -1) == LUA_TBOOLEAN) {
@@ -1799,6 +1816,12 @@ static int renderlib_protrusion(lua_State *L)
         lua_pop(L, 1);
         lua_getfield(L, options_idx, "rows");
         rows = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        lua_getfield(L, options_idx, "top");
+        top = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        lua_getfield(L, options_idx, "bottom");
+        bottom = lua_toboolean(L, -1);
         lua_pop(L, 1);
     }
 
@@ -1820,11 +1843,13 @@ static int renderlib_protrusion(lua_State *L)
     int *row_y         = lmt_memory_malloc((size_t) ny * sizeof(int));
     int *row_left      = lmt_memory_malloc((size_t) ny * sizeof(int));
     int *row_right     = lmt_memory_malloc((size_t) ny * sizeof(int));
+    int *row_index     = lmt_memory_malloc((size_t) ny * sizeof(int));
 
-    if (! row_y || ! row_left || ! row_right) {
+    if (! row_y || ! row_left || ! row_right || ! row_index) {
         if (row_y)     { lmt_memory_free(row_y); }
         if (row_left)  { lmt_memory_free(row_left); }
         if (row_right) { lmt_memory_free(row_right); }
+        if (row_index) { lmt_memory_free(row_index); }
         return luaL_error(L, "out of memory in render.protrusion");
     }
 
@@ -1872,6 +1897,7 @@ static int renderlib_protrusion(lua_State *L)
             row_y[active_rows]     = y;
             row_left[active_rows]  = l_x;
             row_right[active_rows] = r_x;
+            row_index[y]           = active_rows;
             active_rows++;
             if (l_x < g_min_x) {
                 g_min_x = l_x;
@@ -1879,17 +1905,65 @@ static int renderlib_protrusion(lua_State *L)
             if (r_x > g_max_x) {
                 g_max_x = r_x;
             }
+        } else {
+            row_index[y] = -1;
         }
+    }
 
-        if (xheight > 0.0 && bm->scale > 0.0) {
-            /* the baseline is at row oy and the origin at column ox, so these are font units */
-            double u = (flip_y ? ((double) bm->oy - y - 0.5) : (y + 0.5 - (double) bm->oy)) / bm->scale;
-            if (u >= 0.0 && u <= xheight) {
+    if (xheight > 0.0 && bm->scale > 0.0) {
+        double u_top    = xheight;
+        double u_bottom = 0.0;
+        if (top || bottom) {
+            int near_baseline = 0;
+            int near_xheight  = 0;
+            for (int y = 0; y < ny; y++) {
+                if (row_index[y] >= 0) {
+                    double u = protrusion_row_u(bm, y, flip_y);
+                    if (u >= 0.0 && u <= 0.25 * xheight) {
+                        near_baseline = 1;
+                    } else if (u >= 0.75 * xheight && u <= xheight) {
+                        near_xheight = 1;
+                    }
+                }
+            }
+            if (top && near_baseline) {
+                /* upward from the x-height */
+                for (int k = 0; k < ny; k++) {
+                    int    y = flip_y ? ny - 1 - k : k;
+                    double u = protrusion_row_u(bm, y, flip_y);
+                    if (u > xheight) {
+                        if (row_index[y] < 0) {
+                            break;
+                        } else {
+                            u_top = u;
+                        }
+                    }
+                }
+            }
+            if (bottom && near_xheight) {
+                /* downward from the baseline */
+                for (int k = 0; k < ny; k++) {
+                    int    y = flip_y ? k : ny - 1 - k;
+                    double u = protrusion_row_u(bm, y, flip_y);
+                    if (u < 0.0) {
+                        if (row_index[y] < 0) {
+                            break;
+                        } else {
+                            u_bottom = u;
+                        }
+                    }
+                }
+            }
+        }
+        for (int y = 0; y < ny; y++) {
+            double u = protrusion_row_u(bm, y, flip_y);
+            if (u >= u_bottom && u <= u_top) {
                 double w_l = bm->advance;
                 double w_r = bm->advance;
-                if (l_x >= 0) {
-                    w_l = ((double) (l_x - bm->ox)) / bm->scale;
-                    w_r = bm->advance - ((double) (r_x + 1 - bm->ox)) / bm->scale;
+                int    i   = row_index[y];
+                if (i >= 0) {
+                    w_l = ((double) (row_left[i] - bm->ox)) / bm->scale;
+                    w_r = bm->advance - ((double) (row_right[i] + 1 - bm->ox)) / bm->scale;
                     if (left_reach  > 0.0 && w_l > left_reach ) { w_l = left_reach;  }
                     if (right_reach > 0.0 && w_r > right_reach) { w_r = right_reach; }
                 } else {
@@ -1980,6 +2054,7 @@ static int renderlib_protrusion(lua_State *L)
     lmt_memory_free(row_y);
     lmt_memory_free(row_left);
     lmt_memory_free(row_right);
+    lmt_memory_free(row_index);
 
     lua_createtable(L, 0, 8);
     lua_pushnumber (L, left_p);      lua_setfield(L, -2, "left");
