@@ -126,7 +126,7 @@ ideas come from and how they map to the C code and \LUA\ pipeline.
         \startitem
             Coarse-to-fine search (render.scankern): Scanning at coarse_step
             first and then refining within [seed_k - coarse_step, seed_k +
-            coarse_step] at fine_step (preferring zero-overlap candidates when
+            coarse_step] at kern_step (preferring zero-overlap candidates when
             available) is standard 1D unimodal/grid search—fast, predictable, and
             easy to bound with kern_min / kern_max.
         \stopitem
@@ -1052,7 +1052,10 @@ static int renderlib_chamfer(lua_State *L)
     render.scorepair(bm1, bm2, kern, options) -> score, info_table
 
     evaluates pair coupling, overlap, and clearance deficit between two pre-rendered
-    1-channel glyph bytemaps (`bm1` and `bm2`) at `kern` (in font units)
+    1-channel glyph bytemaps (`bm1` and `bm2`) at `kern` (in font units); with `samples`
+    the info table also has `x_px`, the column of `bm2` in `bm1`, and `samples`: per
+    sampled pixel of `bm2` its `x` (a column of `bm1`), `y` and `distance` to the ink of
+    `bm1` in pixels, for visualizing
 */
 
 static int renderlib_scorepair(lua_State *L)
@@ -1071,8 +1074,7 @@ static int renderlib_scorepair(lua_State *L)
     int h2    = bm2->ny;
     int h_ref = h1 > h2 ? h1 : h2;
 
-    double scale = (bm1->scale > 0.0 && isfinite(bm1->scale)) ? bm1->scale : lua_opt_field_num(L, options_idx, "scale", 1.0);
-    scale = lua_opt_field_num(L, options_idx, "scale", scale);
+    double scale = lua_opt_field_num(L, options_idx, "scale", (bm1->scale > 0.0 && isfinite(bm1->scale)) ? bm1->scale : 1.0);
     if (scale <= 0.0 || ! isfinite(scale)) {
         scale = 1.0;
     }
@@ -1081,7 +1083,7 @@ static int renderlib_scorepair(lua_State *L)
     adv1 = lua_opt_field_num(L, options_idx, "advance1", adv1);
 
     double ink_threshold    = lua_opt_field_num(L, options_idx, "ink_threshold",      0.25);
-    double radius_px        = lua_opt_field_num(L, options_idx, "coupling_radius_px", lua_opt_field_num(L, options_idx, "falloff_px", fmax(6.0, (double) h_ref * 0.14)));
+    double radius_px        = lua_opt_field_num(L, options_idx, "coupling_radius_px", fmax(6.0, (double) h_ref * 0.14));
     double min_gap_px       = lua_opt_field_num(L, options_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
     double overlap_weight   = lua_opt_field_num(L, options_idx, "overlap_weight",     500.0);
     double clearance_weight = lua_opt_field_num(L, options_idx, "clearance_weight",   40.0);
@@ -1091,6 +1093,7 @@ static int renderlib_scorepair(lua_State *L)
     int    has_edge_depth = 0;
     double edge_depth_px  = 0.0;
     int    is_logo        = 0;
+    int    samples        = 0;
 
     if (options_idx) {
         lua_getfield(L, options_idx, "edge_depth_px");
@@ -1104,25 +1107,21 @@ static int renderlib_scorepair(lua_State *L)
         if (lua_type(L, -1) == LUA_TBOOLEAN && lua_toboolean(L, -1)) is_logo = 1;
         lua_pop(L, 1);
 
-        if (!is_logo) {
-            lua_getfield(L, options_idx, "mode");
-            if (lua_type(L, -1) == LUA_TSTRING && strcmp(lua_tostring(L, -1), "logo") == 0) is_logo = 1;
-            lua_pop(L, 1);
-        }
+        lua_getfield(L, options_idx, "samples");
+        samples = lua_toboolean(L, -1);
+        lua_pop(L, 1);
     }
 
     unsigned char threshold_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
 
-    int w1 = bm1->nx;
-    int w2 = bm2->nx;
+    int w1  = bm1->nx;
+    int w2  = bm2->nx;
+    int dx2 = (int) floor(adv1 * scale + kern * scale + origin_shift_px + 0.5);
 
-    double k_min   = lua_opt_field_num(L, options_idx, "kern_min", -300.0);
-    double k_max   = lua_opt_field_num(L, options_idx, "kern_max", 50.0);
-    int    min_dx2 = (int) floor((adv1 + fmin(k_min, 0.0)) * scale + origin_shift_px) - 2;
-    int    max_dx2 = (int) ceil ((adv1 + fmax(k_max, 0.0)) * scale + origin_shift_px) + w2 + 2;
+    /* the canvas holds the left glyph and the right one at this kern */
 
-    int canvas_min_x = min_dx2 < 0 ? min_dx2 : 0;
-    int canvas_max_x = w1 > max_dx2 ? w1 : max_dx2;
+    int canvas_min_x = dx2 < 0 ? dx2 : 0;
+    int canvas_max_x = w1 > dx2 + w2 ? w1 : dx2 + w2;
     int cw           = canvas_max_x - canvas_min_x;
     int ch           = h_ref;
 
@@ -1169,17 +1168,25 @@ static int renderlib_scorepair(lua_State *L)
     }
     lmt_memory_free(mask1);
 
-    int s2                   = bm2->nz > 0 ? bm2->nz : 1;
-    int dx2                  = (int) floor(adv1 * scale + kern * scale + origin_shift_px + 0.5);
+    int    s2                = bm2->nz > 0 ? bm2->nz : 1;
     double overlap_area      = 0.0;
     double clearance_deficit = 0.0;
     double coupling_sum      = 0.0;
     size_t n_samples         = 0;
+    int    active_rows       = 0;
     double inv_r             = 1.0 / fmax(radius_px, 0.001);
     double gap_denom         = fmax(min_gap_px, 1.0);
+    int    samples_idx       = 0;
+
+    if (samples) {
+        /* this table stays on the stack until the result is made */
+        lua_newtable(L);
+        samples_idx = lua_gettop(L);
+    }
 
     for (int y = 0; y < h2; y++) {
         size_t r2 = (size_t) y * (size_t) w2 * (size_t) s2;
+        size_t n0 = n_samples;
         int first_x = -1;
         if (has_edge_depth) {
             for (int x = 0; x < w2; x++) {
@@ -1219,8 +1226,18 @@ static int renderlib_scorepair(lua_State *L)
                     }
                     double clamped_d = fmax(0.0, d);
                     coupling_sum += 1.0 / (1.0 + clamped_d * inv_r);
+                    if (samples_idx) {
+                        lua_createtable(L, 0, 3);
+                        lua_pushinteger(L, dx2 + x); lua_setfield(L, -2, "x");
+                        lua_pushinteger(L, y);       lua_setfield(L, -2, "y");
+                        lua_pushnumber (L, d);       lua_setfield(L, -2, "distance");
+                        lua_rawseti(L, samples_idx, (lua_Integer) n_samples);
+                    }
                 }
             }
+        }
+        if (n_samples > n0) {
+            active_rows++;
         }
     }
 
@@ -1241,15 +1258,21 @@ static int renderlib_scorepair(lua_State *L)
     lua_setfield(L, -2, "avg_deficit");
     lua_pushnumber(L, avg_coupling);
     lua_setfield(L, -2, "avg_coupling");
-    lua_pushinteger(L, (lua_Integer) n_samples);
+    lua_pushinteger(L, active_rows);
     lua_setfield(L, -2, "active_rows");
+    if (samples_idx) {
+        lua_pushinteger(L, dx2);
+        lua_setfield(L, -2, "x_px");
+        lua_pushvalue(L, samples_idx);
+        lua_setfield(L, -2, "samples");
+    }
     return 2;
 }
 
 /* 
     render.heatmap(placements, options) -> bytemap
 
-    |placements| is an array of { bm = bytemap, x_px = number } or { bytemap = ..., x_px = ... }.
+    |placements| is an array of { bytemap = ..., x_px = ... }.
     Composites placed glyphs onto a shared canvas of height |target_height| (or max bm->ny) and
     returns a 1-channel chamfer proximity heatmap bytemap. 
 */
@@ -1278,14 +1301,9 @@ static int renderlib_heatmap(lua_State *L)
     for (int i = 1; i <= n_items; i++) {
         lua_rawgeti(L, 1, i);
         if (lua_type(L, -1) == LUA_TTABLE) {
-            lua_getfield(L, -1, "bm");
+            lua_getfield(L, -1, "bytemap");
             bytemap_data *bm = bytemaplib_valid(L, -1);
-            if ( !bm) {
-                lua_pop(L, 1);
-                lua_getfield(L, -1, "bytemap");
-                bm = bytemaplib_valid(L, -1);
-            }
-            lua_pop(L, 1); /* pop bm/bytemap */
+            lua_pop(L, 1);
             if (bm && bm->data && bm->nx > 0 && bm->ny > 0) {
                 int x_px = (int) lround(lua_opt_field_num(L, -1, "x_px", 0.0));
                 if (x_px < min_x_px) {
@@ -1478,7 +1496,7 @@ static int renderlib_scankern(lua_State *L)
 
     double adv1             = lua_opt_field_num(L, options_idx, "advance1",           (bm1->advance > 0.0 && isfinite(bm1->advance)) ? bm1->advance : ((double) bm1->nx / scale));
     double ink_threshold    = lua_opt_field_num(L, options_idx, "ink_threshold",      0.25);
-    double radius_px        = lua_opt_field_num(L, options_idx, "coupling_radius_px", lua_opt_field_num(L, options_idx, "falloff_px", fmax(6.0, (double) h_ref * 0.14)));
+    double radius_px        = lua_opt_field_num(L, options_idx, "coupling_radius_px", fmax(6.0, (double) h_ref * 0.14));
     double min_gap_px       = lua_opt_field_num(L, options_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
     double overlap_weight   = lua_opt_field_num(L, options_idx, "overlap_weight",     500.0);
     double clearance_weight = lua_opt_field_num(L, options_idx, "clearance_weight",   40.0);
@@ -1487,7 +1505,7 @@ static int renderlib_scankern(lua_State *L)
     double k_min            = lua_opt_field_num(L, options_idx, "kern_min",           -250.0);
     double k_max            = lua_opt_field_num(L, options_idx, "kern_max",           50.0);
     double coarse_step      = lua_opt_field_num(L, options_idx, "coarse_step",        20.0);
-    double fine_step        = lua_opt_field_num(L, options_idx, "kern_step",          lua_opt_field_num(L, options_idx, "fine_step", 5.0));
+    double fine_step        = lua_opt_field_num(L, options_idx, "kern_step",          5.0);
 
     if (coarse_step <= 0.0) { coarse_step = 20.0; }
     if (fine_step   <= 0.0) { fine_step   = 5.0;  }
@@ -1513,12 +1531,6 @@ static int renderlib_scankern(lua_State *L)
         lua_getfield(L, options_idx, "logo");
         if (lua_type(L, -1) == LUA_TBOOLEAN && lua_toboolean(L, -1)) is_logo = 1;
         lua_pop(L, 1);
-
-        if (!is_logo) {
-            lua_getfield(L, options_idx, "mode");
-            if (lua_type(L, -1) == LUA_TSTRING && strcmp(lua_tostring(L, -1), "logo") == 0) is_logo = 1;
-            lua_pop(L, 1);
-        }
     }
 
     unsigned char threshold_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
@@ -1579,11 +1591,13 @@ static int renderlib_scankern(lua_State *L)
     }
     lmt_memory_free(mask1);
 
-    int    s2        = bm2->nz > 0 ? bm2->nz : 1;
-    size_t n_samples = 0;
+    int    s2          = bm2->nz > 0 ? bm2->nz : 1;
+    size_t n_samples   = 0;
+    int    active_rows = 0;
 
     for (int y = 0; y < h2; y++) {
         size_t r2 = (size_t) y * (size_t) w2 * (size_t) s2;
+        size_t n0 = n_samples;
         int first_x = -1;
         if (has_edge_depth) {
             for (int x = 0; x < w2; x++) {
@@ -1607,6 +1621,9 @@ static int renderlib_scankern(lua_State *L)
                     .c2 = (double) b2 / 255.0,
                 };
             }
+        }
+        if (n_samples > n0) {
+            active_rows++;
         }
     }
 
@@ -1684,7 +1701,7 @@ static int renderlib_scankern(lua_State *L)
     lua_setfield(L, -2, "avg_deficit");
     lua_pushnumber(L, best_coup);
     lua_setfield(L, -2, "avg_coupling");
-    lua_pushinteger(L, (lua_Integer) n_samples);
+    lua_pushinteger(L, active_rows);
     lua_setfield(L, -2, "active_rows");
     return 3;
 }

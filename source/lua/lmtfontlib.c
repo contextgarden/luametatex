@@ -864,15 +864,63 @@ static void lmt_quality_from_lua(lua_State *L, int f)
 
 static int fontlib_current(lua_State *L)
 {
-    int i = lmt_optinteger(L, 1, 0);
-    if (i > 0) {
-        if lmt_likely(tex_is_valid_font(i)) {
-            tex_set_cur_font(0, i);
+    if (lua_type(L, 1) == LUA_TNUMBER) {
+        int fnt = lmt_tointeger(L, 1);
+        if (fnt > 0) {
+            if lmt_likely(tex_is_valid_font(fnt)) {
+                tex_set_cur_font(0, fnt);
+            } else {
+                luaL_error(L, "expected a valid font id");
+            }
         } else {
-            luaL_error(L, "expected a valid font id");
+            /* silenty recover */
         }
     }
     lua_pushinteger(L, cur_font_par);
+    return 1;
+}
+
+static int fontlib_currentfamily(lua_State *L)
+{
+    if (lua_type(L, 1) == LUA_TNUMBER) {
+        int fam = lmt_tointeger(L, 1);
+        if lmt_likely(fam_par_in_range(fam)) {
+            update_tex_family(0, fam);
+        } else {
+            luaL_error(L, "expected a valid family id");
+        }
+    }
+    lua_pushinteger(L, cur_fam_par);
+    return 1;
+}
+
+static int fontlib_currentfamilyfont(lua_State *L)
+{
+    int fam = lmt_optinteger(L, 1, 0);
+    if lmt_likely(fam_par_in_range(fam)) {
+        int siz = lmt_tointeger(L, 2);
+        switch (siz) {
+            case text_size:
+            case script_size:
+            case script_script_size:
+                if (lua_type(L, 3) == LUA_TNUMBER) {
+                    int fnt = lmt_tointeger(L, 3);
+                    if lmt_likely(tex_is_valid_font(fnt)) {
+                        tex_def_fam_fnt(fam, siz, fnt, 0);
+                    } else {
+                        luaL_error(L, "expected a valid font id");
+                    }
+                }
+                lua_pushinteger(L, tex_fam_fnt(fam, siz));
+                return 1;
+            default:
+                luaL_error(L, "expected a valid math size");
+                break;
+        }
+    } else {
+        luaL_error(L, "expected a valid family id");
+    }
+    lua_pushnil(L);
     return 1;
 }
 
@@ -1117,6 +1165,8 @@ static int fontlib_yscaled(lua_State *L)
 
 static const struct luaL_Reg fontlib_function_list[] = {
     { "current",                fontlib_current                },
+    { "currentfamily",          fontlib_currentfamily          },
+    { "currentfamilyfont",      fontlib_currentfamilyfont      },
     { "max",                    fontlib_max                    },
     { "setfont",                fontlib_setfont                },
     { "addcharacters",          fontlib_addcharacters          },

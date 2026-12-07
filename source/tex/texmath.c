@@ -5995,7 +5995,7 @@ void tex_run_math_fence(void)
         Now we only have a no, left, middle or right case left.
     */
     {
-        halfword fence = tex_new_node(fence_noad, st);
+        halfword fence     = tex_new_node(fence_noad, st);
         halfword delimiter = tex_new_node(delimiter_node, 0);
         halfword autoclass = unset_noad_class;
         fence_delimiter        (fence) = delimiter;
