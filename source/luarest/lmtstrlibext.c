@@ -5977,6 +5977,10 @@ static int strlib_packstrings(lua_State *L)
     /* stack: [data] [index] [result] [data] */
     lua_setfield(L, -2, "data"); 
     /* stack: [data] [index] [result] */
+    lua_pushinteger(L, 0);
+    lua_setfield(L, -2, "first"); 
+    lua_pushinteger(L, count);
+    lua_setfield(L, -2, "last"); 
     lua_remove(L, -2);
     lua_remove(L, -2);
     /* stack: [result] */

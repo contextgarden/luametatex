@@ -126,8 +126,8 @@ ideas come from and how they map to the C code and \LUA\ pipeline.
         \startitem
             Coarse-to-fine search (render.scankern): Scanning at coarse_step
             first and then refining within [seed_k - coarse_step, seed_k +
-            coarse_step] at kern_step (preferring zero-overlap candidates when
-            available) is standard 1D unimodal/grid search—fast, predictable, and
+            coarse_step] at kern_step (taking only candidates that keep the inks
+            min_gap apart) is standard 1D unimodal/grid search—fast, predictable, and
             easy to bound with kern_min / kern_max.
         \stopitem
     \stopitemize
@@ -1048,14 +1048,35 @@ static int renderlib_chamfer(lua_State *L)
     return 1;
 }
 
+/* whether row y of a bytemap has ink */
+
+static inline int bytemap_row_has_ink(const bytemap_data *bm, int y, unsigned char threshold_byte)
+{
+    if (y >= 0 && y < bm->ny) {
+        int    s   = bm->nz > 0 ? bm->nz : 1;
+        size_t row = (size_t) y * (size_t) bm->nx * (size_t) s;
+        for (int x = 0; x < bm->nx; x++) {
+            if (bm->data[row + (size_t) x * (size_t) s] >= threshold_byte) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /* 
     render.scorepair(bm1, bm2, kern, options) -> score, info_table
 
-    evaluates pair coupling, overlap, and clearance deficit between two pre-rendered
-    1-channel glyph bytemaps (`bm1` and `bm2`) at `kern` (in font units); with `samples`
-    the info table also has `x_px`, the column of `bm2` in `bm1`, and `samples`: per
-    sampled pixel of `bm2` its `x` (a column of `bm1`), `y` and `distance` to the ink of
-    `bm1` in pixels, for visualizing
+    evaluates the coupling between two pre-rendered 1-channel glyph bytemaps (`bm1` and
+    `bm2`) at `kern` (in font units): the score is how far the mean coupling of the edge
+    pixels of `bm2` is from `target_coupling`, and the info table has `avg_coupling`,
+    `active_rows` and `distance`, the smallest distance of these pixels to the ink of `bm1`
+    in pixels (zero when the inks overlap); the mean only counts the rows where `bm1` has
+    ink too (all rows when there are none such), as in the pairs that set the target (n n,
+    H H), so that the descender of a y next to a T does not count as white between them;
+    with `samples` the info table also has `x_px`, the column of `bm2` in `bm1`, and
+    `samples`: per sampled pixel of `bm2` its `x` (a column of `bm1`), `y`, `distance` to
+    the ink of `bm1` in pixels and `shared` (in such a row), for visualizing
 */
 
 static int renderlib_scorepair(lua_State *L)
@@ -1082,13 +1103,10 @@ static int renderlib_scorepair(lua_State *L)
     double adv1 = (bm1->advance > 0.0 && isfinite(bm1->advance)) ? bm1->advance : ((double) bm1->nx / scale);
     adv1 = lua_opt_field_num(L, options_idx, "advance1", adv1);
 
-    double ink_threshold    = lua_opt_field_num(L, options_idx, "ink_threshold",      0.25);
-    double radius_px        = lua_opt_field_num(L, options_idx, "coupling_radius_px", fmax(6.0, (double) h_ref * 0.14));
-    double min_gap_px       = lua_opt_field_num(L, options_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
-    double overlap_weight   = lua_opt_field_num(L, options_idx, "overlap_weight",     500.0);
-    double clearance_weight = lua_opt_field_num(L, options_idx, "clearance_weight",   40.0);
-    double target_coupling  = lua_opt_field_num(L, options_idx, "target_coupling",    0.45);
-    double origin_shift_px  = lua_opt_field_num(L, options_idx, "origin_shift_px",    0.0);
+    double ink_threshold   = lua_opt_field_num(L, options_idx, "ink_threshold",      0.25);
+    double radius_px       = lua_opt_field_num(L, options_idx, "coupling_radius_px", fmax(6.0, (double) h_ref * 0.14));
+    double target_coupling = lua_opt_field_num(L, options_idx, "target_coupling",    0.45);
+    double origin_shift_px = lua_opt_field_num(L, options_idx, "origin_shift_px",    0.0);
 
     int    has_edge_depth = 0;
     double edge_depth_px  = 0.0;
@@ -1168,15 +1186,15 @@ static int renderlib_scorepair(lua_State *L)
     }
     lmt_memory_free(mask1);
 
-    int    s2                = bm2->nz > 0 ? bm2->nz : 1;
-    double overlap_area      = 0.0;
-    double clearance_deficit = 0.0;
-    double coupling_sum      = 0.0;
-    size_t n_samples         = 0;
-    int    active_rows       = 0;
-    double inv_r             = 1.0 / fmax(radius_px, 0.001);
-    double gap_denom         = fmax(min_gap_px, 1.0);
-    int    samples_idx       = 0;
+    int    s2           = bm2->nz > 0 ? bm2->nz : 1;
+    double min_distance = INFINITY;
+    double coupling_sum = 0.0;
+    double shared_sum   = 0.0;
+    size_t n_samples    = 0;
+    size_t n_shared     = 0;
+    int    active_rows  = 0;
+    double inv_r        = 1.0 / fmax(radius_px, 0.001);
+    int    samples_idx  = 0;
 
     if (samples) {
         /* this table stays on the stack until the result is made */
@@ -1202,35 +1220,33 @@ static int renderlib_scorepair(lua_State *L)
         int max_x_in_row = has_edge_depth
             ? (int) fmin((double) (w2 - 1), floor((double) first_x + edge_depth_px))
             : (w2 - 1);
+        int shared = bytemap_row_has_ink(bm1, y, threshold_byte);
 
         for (int x = 0; x <= max_x_in_row; x++) {
             unsigned char b2 = bm2->data[r2 + (size_t) x * (size_t) s2];
             if (b2 >= threshold_byte) {
-                double c2 = (double) b2 / 255.0;
                 n_samples++;
+                if (shared) {
+                    n_shared++;
+                }
                 int cx = dx2 + x - canvas_min_x;
                 int cy = y;
                 if (cx >= 0 && cx < cw && cy >= 0 && cy < ch) {
-                    double d   = dist1[(size_t) cy * (size_t) cw + (size_t) cx];
-                    int    gx1 = dx2 + x;
-                    double c1  = 0.0;
-                    if (y < h1 && gx1 >= 0 && gx1 < w1) {
-                        c1 = (double) bm1->data[(size_t) y * (size_t) w1 * (size_t) s1 + (size_t) gx1 * (size_t) s1] / 255.0;
+                    double d = dist1[(size_t) cy * (size_t) cw + (size_t) cx];
+                    double c = 1.0 / (1.0 + fmax(0.0, d) * inv_r);
+                    if (d < min_distance) {
+                        min_distance = d;
                     }
-                    if (c1 > 0.0 && d <= 0.5) {
-                        overlap_area += fmin(c1, c2);
+                    coupling_sum += c;
+                    if (shared) {
+                        shared_sum += c;
                     }
-                    if (d < min_gap_px) {
-                        double shortfall = min_gap_px - d;
-                        clearance_deficit += shortfall / gap_denom;
-                    }
-                    double clamped_d = fmax(0.0, d);
-                    coupling_sum += 1.0 / (1.0 + clamped_d * inv_r);
                     if (samples_idx) {
-                        lua_createtable(L, 0, 3);
+                        lua_createtable(L, 0, 4);
                         lua_pushinteger(L, dx2 + x); lua_setfield(L, -2, "x");
                         lua_pushinteger(L, y);       lua_setfield(L, -2, "y");
                         lua_pushnumber (L, d);       lua_setfield(L, -2, "distance");
+                        lua_pushboolean(L, shared);  lua_setfield(L, -2, "shared");
                         lua_rawseti(L, samples_idx, (lua_Integer) n_samples);
                     }
                 }
@@ -1243,23 +1259,18 @@ static int renderlib_scorepair(lua_State *L)
 
     lmt_memory_free(dist1);
 
-    double avg_coupling      = (n_samples > 0) ? (coupling_sum / (double) n_samples) : 0.0;
-    double avg_deficit       = (n_samples > 0) ? (clearance_deficit / (double) n_samples) : 0.0;
-    double tightness_cost    = is_logo ? fmax(0.0, target_coupling - avg_coupling) : fabs(avg_coupling - target_coupling);
-    double overlap_penalty   = overlap_weight * (overlap_area + overlap_area * overlap_area);
-    double clearance_penalty = clearance_weight * avg_deficit;
-    double total_score       = overlap_penalty + clearance_penalty + tightness_cost;
+    double avg_coupling = (n_shared  > 0) ? (shared_sum   / (double) n_shared)
+                        : (n_samples > 0) ? (coupling_sum / (double) n_samples) : 0.0;
+    double score        = is_logo ? fmax(0.0, target_coupling - avg_coupling) : fabs(avg_coupling - target_coupling);
 
-    lua_pushnumber(L, total_score);
-    lua_createtable(L, 0, 4);
-    lua_pushnumber(L, overlap_area);
-    lua_setfield(L, -2, "overlap");
-    lua_pushnumber(L, avg_deficit);
-    lua_setfield(L, -2, "avg_deficit");
+    lua_pushnumber(L, score);
+    lua_createtable(L, 0, 3);
     lua_pushnumber(L, avg_coupling);
     lua_setfield(L, -2, "avg_coupling");
     lua_pushinteger(L, active_rows);
     lua_setfield(L, -2, "active_rows");
+    lua_pushnumber(L, min_distance);
+    lua_setfield(L, -2, "distance");
     if (samples_idx) {
         lua_pushinteger(L, dx2);
         lua_setfield(L, -2, "x_px");
@@ -1402,78 +1413,74 @@ static int renderlib_heatmap(lua_State *L)
 }
 
 typedef struct pair_sample {
-    int    x;
-    int    y;
-    double c2;
+    int x;
+    int y;
+    int shared;
 } pair_sample;
 
+/* the score of a kern is how far the mean coupling (as in render.scorepair) is from the target */
+
 static double eval_kern_against_field(
-    const bytemap_data *bm1,
-    int                 w1,
-    int                 h1,
-    int                 s1,
     const double       *dist1,
     int                 cw,
     int                 ch,
     int                 canvas_min_x,
     const pair_sample  *samples,
     size_t              n_samples,
+    size_t              n_shared,
     double              adv1,
     double              scale,
     double              origin_shift_px,
     double              kern,
-    double              min_gap_px,
     double              inv_r,
-    double              overlap_weight,
-    double              clearance_weight,
     double              target_coupling,
     int                 is_logo,
-    double             *out_overlap,
-    double             *out_deficit,
+    double             *out_distance,
     double             *out_coupling)
 {
     int dx2 = (int) floor(adv1 * scale + kern * scale + origin_shift_px + 0.5);
 
-    double overlap_area      = 0.0;
-    double clearance_deficit = 0.0;
-    double coupling_sum      = 0.0;
-    double gap_denom         = fmax(min_gap_px, 1.0);
+    double min_distance = INFINITY;
+    double coupling_sum = 0.0;
+    double shared_sum   = 0.0;
 
     for (size_t i = 0; i < n_samples; i++) {
         const pair_sample *s  = &samples[i];
         int                cx = dx2 + s->x - canvas_min_x;
         int                cy = s->y;
         if (cx >= 0 && cx < cw && cy >= 0 && cy < ch) {
-            double d   = dist1[(size_t) cy * (size_t) cw + (size_t) cx];
-            int    gx1 = dx2 + s->x;
-            double c1  = 0.0;
-            if (s->y < h1 && gx1 >= 0 && gx1 < w1) {
-                c1 = (double) bm1->data[(size_t) s->y * (size_t) w1 * (size_t) s1 + (size_t) gx1 * (size_t) s1] / 255.0;
+            double d = dist1[(size_t) cy * (size_t) cw + (size_t) cx];
+            double c = 1.0 / (1.0 + fmax(0.0, d) * inv_r);
+            if (d < min_distance) {
+                min_distance = d;
             }
-            if (c1 > 0.0 && d <= 0.5) {
-                overlap_area += fmin(c1, s->c2);
+            coupling_sum += c;
+            if (s->shared) {
+                shared_sum += c;
             }
-            if (d < min_gap_px) {
-                double shortfall = min_gap_px - d;
-                clearance_deficit += shortfall / gap_denom;
-            }
-            double clamped_d = fmax(0.0, d);
-            coupling_sum += 1.0 / (1.0 + clamped_d * inv_r);
         }
     }
 
-    double avg_coupling      = (n_samples > 0) ? (coupling_sum      / (double) n_samples) : 0.0;
-    double avg_deficit       = (n_samples > 0) ? (clearance_deficit / (double) n_samples) : 0.0;
-    double tightness_cost    = is_logo ? fmax(0.0, target_coupling - avg_coupling) : fabs(avg_coupling - target_coupling);
-    double overlap_penalty   = overlap_weight   * (overlap_area + overlap_area * overlap_area);
-    double clearance_penalty = clearance_weight * avg_deficit;
+    double avg_coupling = (n_shared  > 0) ? (shared_sum   / (double) n_shared)
+                        : (n_samples > 0) ? (coupling_sum / (double) n_samples) : 0.0;
 
-    if (out_overlap)  { *out_overlap  = overlap_area; }
-    if (out_deficit)  { *out_deficit  = avg_deficit;  }
+    if (out_distance) { *out_distance = min_distance; }
     if (out_coupling) { *out_coupling = avg_coupling; }
 
-    return overlap_penalty + clearance_penalty + tightness_cost;
+    return is_logo ? fmax(0.0, target_coupling - avg_coupling) : fabs(avg_coupling - target_coupling);
 }
+
+/*
+    render.scankern(bm1, bm2, options) -> kern, score, info_table
+
+    searches the kern (in font units) between `kern_min` and `kern_max` where the coupling
+    of the pair (as in render.scorepair, so in the rows where `bm1` has ink) is closest to
+    `target_coupling`, first in steps of `coarse_step` and then
+    in steps of `kern_step` around the best one; only kerns that keep the edge of `bm2` at
+    least `min_gap` (in font units) away from the ink of `bm1` count, and when there are
+    none, not even at `kern_max`, the result is `kern_max`; the info table has
+    `avg_coupling`, `active_rows` and `distance` (in pixels) at that kern
+*/
 
 static int renderlib_scankern(lua_State *L)
 {
@@ -1497,9 +1504,7 @@ static int renderlib_scankern(lua_State *L)
     double adv1             = lua_opt_field_num(L, options_idx, "advance1",           (bm1->advance > 0.0 && isfinite(bm1->advance)) ? bm1->advance : ((double) bm1->nx / scale));
     double ink_threshold    = lua_opt_field_num(L, options_idx, "ink_threshold",      0.25);
     double radius_px        = lua_opt_field_num(L, options_idx, "coupling_radius_px", fmax(6.0, (double) h_ref * 0.14));
-    double min_gap_px       = lua_opt_field_num(L, options_idx, "min_gap_px",         fmax(1.5, (double) h_ref * 0.025));
-    double overlap_weight   = lua_opt_field_num(L, options_idx, "overlap_weight",     500.0);
-    double clearance_weight = lua_opt_field_num(L, options_idx, "clearance_weight",   40.0);
+    double min_gap          = lua_opt_field_num(L, options_idx, "min_gap",            0.0);
     double target_coupling  = lua_opt_field_num(L, options_idx, "target_coupling",    0.45);
     double origin_shift_px  = lua_opt_field_num(L, options_idx, "origin_shift_px",    0.0);
     double k_min            = lua_opt_field_num(L, options_idx, "kern_min",           -250.0);
@@ -1593,6 +1598,7 @@ static int renderlib_scankern(lua_State *L)
 
     int    s2          = bm2->nz > 0 ? bm2->nz : 1;
     size_t n_samples   = 0;
+    size_t n_shared    = 0;
     int    active_rows = 0;
 
     for (int y = 0; y < h2; y++) {
@@ -1611,15 +1617,18 @@ static int renderlib_scankern(lua_State *L)
         int max_x_in_row = has_edge_depth
             ? (int) fmin((double) (w2 - 1), floor((double) first_x + edge_depth_px))
             : (w2 - 1);
+        int shared = bytemap_row_has_ink(bm1, y, threshold_byte);
 
         for (int x = 0; x <= max_x_in_row; x++) {
-            unsigned char b2 = bm2->data[r2 + (size_t) x * (size_t) s2];
-            if (b2 >= threshold_byte) {
+            if (bm2->data[r2 + (size_t) x * (size_t) s2] >= threshold_byte) {
                 samples[n_samples++] = (pair_sample) {
-                    .x  = x,
-                    .y  = y,
-                    .c2 = (double) b2 / 255.0,
+                    .x      = x,
+                    .y      = y,
+                    .shared = shared,
                 };
+                if (shared) {
+                    n_shared++;
+                }
             }
         }
         if (n_samples > n0) {
@@ -1628,85 +1637,76 @@ static int renderlib_scankern(lua_State *L)
     }
 
     double inv_r      = 1.0 / fmax(radius_px, 0.001);
+    double gap_px     = fmax(min_gap, 0.0) * scale;
     int    has_seed   = 0;
     int    has_best   = 0;
-    double seed_k     = 0.0;
-    double best_k     = 0.0;
+    double seed_k     = k_max;
+    double best_k     = k_max;
     double best_score = INFINITY;
-    double best_ov    = 0.0;
-    double best_def   = 0.0;
+    double best_dist  = 0.0;
     double best_coup  = 0.0;
 
-    /* Coarse pass: no-overlap first, fallback to allowing overlap */
-    for (int pass = 0; pass < 2 && !has_seed; pass++) {
-        int req_no_ov = (pass == 0);
-        for (double k = k_min; k <= k_max + 1e-9; k += coarse_step) {
-            double ov = 0.0, def = 0.0, coup = 0.0;
-            double sc = eval_kern_against_field(
-                bm1, w1, h1, s1, dist1, cw, ch, canvas_min_x,
-                samples, n_samples, adv1, scale, origin_shift_px, k,
-                min_gap_px, inv_r, overlap_weight, clearance_weight, target_coupling, is_logo,
-                &ov, &def, &coup
-            );
-            if ((! req_no_ov || ov == 0.0) && sc < best_score) {
-                best_score = sc;
-                seed_k     = k;
-                has_seed   = 1;
-            }
+    /* Coarse pass: only kerns where the inks stay apart (no overlap, at least the gap) */
+    for (double k = k_min; n_samples > 0 && k <= k_max + 1e-9; k += coarse_step) {
+        double dist = 0.0;
+        double coup = 0.0;
+        double sc   = eval_kern_against_field(
+            dist1, cw, ch, canvas_min_x, samples, n_samples, n_shared, adv1, scale, origin_shift_px, k,
+            inv_r, target_coupling, is_logo, &dist, &coup
+        );
+        if (dist > 0.0 && dist >= gap_px && sc < best_score) {
+            best_score = sc;
+            seed_k     = k;
+            has_seed   = 1;
         }
     }
-    if (! has_seed) {
-        seed_k = 0.0;
-    }
 
-    double fine_from = fmax(k_min, seed_k - coarse_step);
-    double fine_to   = fmin(k_max, seed_k + coarse_step);
-
-    best_score = INFINITY;
-
-    for (int pass = 0; pass < 2 && !has_best; pass++) {
-        int req_no_ov = (pass == 0);
+    if (has_seed) {
+        double fine_from = fmax(k_min, seed_k - coarse_step);
+        double fine_to   = fmin(k_max, seed_k + coarse_step);
+        best_score = INFINITY;
         for (double k = fine_from; k <= fine_to + 1e-9; k += fine_step) {
-            double ov   = 0.0;
-            double def  = 0.0;
+            double dist = 0.0;
             double coup = 0.0;
-            double sc = eval_kern_against_field(
-                bm1, w1, h1, s1, dist1, cw, ch, canvas_min_x,
-                samples, n_samples, adv1, scale, origin_shift_px, k,
-                min_gap_px, inv_r, overlap_weight, clearance_weight, target_coupling, is_logo,
-                &ov, &def, &coup
+            double sc   = eval_kern_against_field(
+                dist1, cw, ch, canvas_min_x, samples, n_samples, n_shared, adv1, scale, origin_shift_px, k,
+                inv_r, target_coupling, is_logo, &dist, &coup
             );
-            if ((! req_no_ov || ov == 0.0) && sc < best_score) {
+            if (dist > 0.0 && dist >= gap_px && sc < best_score) {
                 best_score = sc;
                 best_k     = k;
-                best_ov    = ov;
-                best_def   = def;
+                best_dist  = dist;
                 best_coup  = coup;
                 has_best   = 1;
             }
         }
     }
 
+    if (! has_best) {
+        /* nothing keeps the gap, so the pair stays at kern_max */
+        best_k     = k_max;
+        best_score = eval_kern_against_field(
+            dist1, cw, ch, canvas_min_x, samples, n_samples, n_shared, adv1, scale, origin_shift_px, k_max,
+            inv_r, target_coupling, is_logo, &best_dist, &best_coup
+        );
+    }
+
     lmt_memory_free(dist1);
-    if (samples) { 
+    if (samples) {
         lmt_memory_free(samples);
     }
 
-    lua_pushnumber(L, has_best ? best_k : 0.0);
-    lua_pushnumber(L, has_best ? best_score : 0.0);
-    lua_createtable(L, 0, 4);
-    lua_pushnumber(L, best_ov);
-    lua_setfield(L, -2, "overlap");
-    lua_pushnumber(L, best_def);
-    lua_setfield(L, -2, "avg_deficit");
+    lua_pushnumber(L, best_k);
+    lua_pushnumber(L, best_score);
+    lua_createtable(L, 0, 3);
     lua_pushnumber(L, best_coup);
     lua_setfield(L, -2, "avg_coupling");
     lua_pushinteger(L, active_rows);
     lua_setfield(L, -2, "active_rows");
+    lua_pushnumber(L, best_dist);
+    lua_setfield(L, -2, "distance");
     return 3;
 }
-
-/* Replace aux_check_bytemap / lmt_render_protrusion with your exact lmtrenderlib macros/names */
 
 /*tex
 
@@ -1721,37 +1721,8 @@ Practical Default Baseline for \type{render.protrusion(bm, options)}:
 \stopitem
 
 \startitem
-    \type{deadzone = 0.03}: Normalized inset fraction subtracted per active scanline
-    relative to \type{[g_min_x, g_max_x]} divided by \type{ink_span}, suppressing minor
-    stem and rounding noise.
-\stopitem
-
-\startitem
-    \type{gain = 0.40}: Linear multiplier applied to the mean above-deadzone left and
-    right inset ratios across active rows.
-\stopitem
-
-\startitem
-    \type{max_protrusion = 0.07}: Upper clamp on resulting left and right protrusion
-    fractions so overhangs and wide shapes stay restrained prior to class or punctuation
-    scaling.
-\stopitem
-
-startitem
-    \type{left_y_bias = 0.0} and \type{right_y_bias = 0.0}: Vertical row weighting
-    biases over active scanlines (\type{y} from \type{0} at top to \type{ny - 1} at
-    bottom), centered at \type{0.5} via \type{1.0 + bias * (u - 0.5)} and clamped
-    at \type{0.0}. Positive \type{left_y_bias} favors lower rows on the left margin,
-    while negative \type{right_y_bias} favors upper rows on the right margin; zero
-    leaves left and right row averages unweighted.
-\stopitem
-
-\startitem
-    \type{flip_y = true} and \type{center_u}: Respects vertical row orientation
-    (\type{flip_y}, passed as an option rather than stored on the bytemap) and
-    anchors the \type{u - center_u} weighting pivot to \type{bm->oy / (ny - 1)}
-    when available (falling back to \type{0.5}) so strutted or baseline-shifted
-    bitmaps keep vertical bias aligned with the baseline.
+    \type{flip_y = true}: Respects vertical row orientation (passed as an option rather
+    than stored on the bytemap).
 \stopitem
 
 \startitem
@@ -1763,7 +1734,7 @@ startitem
     row without ink is white over the full width, but at most the blank of that side when
     set, so that a wide glyph with little ink, like a dash, does not count its width. In a
     row with ink at most the reach of that side counts when set, so that ink that is near
-    defines the edge. The other results are not affected.
+    defines the edge. Without \type{xheight} both are zero.
 \stopitem
 
 \startitem
@@ -1795,29 +1766,20 @@ static int renderlib_protrusion(lua_State *L)
 {
     bytemap_data *bm = bytemaplib_valid(L, 1);
     if (! bm || ! bm->data || ! bytemap_okay(bm->nx, bm->ny, bm->nz)) {
-        lua_createtable(L, 0, 7);
-        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "left");
-        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "right");
-        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "left_ratio");
-        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "right_ratio");
+        lua_createtable(L, 0, 3);
         lua_pushinteger(L, 0);   lua_setfield(L, -2, "active_rows");
         lua_pushnumber (L, 0.0); lua_setfield(L, -2, "left_white");
         lua_pushnumber (L, 0.0); lua_setfield(L, -2, "right_white");
         return 1;
     }
 
-    int    options_idx    = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
-    double ink_threshold  = lua_opt_field_num(L, options_idx, "ink_threshold",  0.25);
-    double deadzone       = lua_opt_field_num(L, options_idx, "deadzone",       0.03);
-    double gain           = lua_opt_field_num(L, options_idx, "gain",           0.40);
-    double max_protrusion = lua_opt_field_num(L, options_idx, "max_protrusion", 0.07);
-    double left_y_bias    = lua_opt_field_num(L, options_idx, "left_y_bias",    0.0);
-    double right_y_bias   = lua_opt_field_num(L, options_idx, "right_y_bias",   0.0);
-    double xheight        = lua_opt_field_num(L, options_idx, "xheight",        0.0);
-    double left_reach     = lua_opt_field_num(L, options_idx, "left_reach",     0.0);
-    double right_reach    = lua_opt_field_num(L, options_idx, "right_reach",    0.0);
-    double left_blank     = lua_opt_field_num(L, options_idx, "left_blank",     0.0);
-    double right_blank    = lua_opt_field_num(L, options_idx, "right_blank",    0.0);
+    int    options_idx   = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double ink_threshold = lua_opt_field_num(L, options_idx, "ink_threshold", 0.25);
+    double xheight       = lua_opt_field_num(L, options_idx, "xheight",       0.0);
+    double left_reach    = lua_opt_field_num(L, options_idx, "left_reach",    0.0);
+    double right_reach   = lua_opt_field_num(L, options_idx, "right_reach",   0.0);
+    double left_blank    = lua_opt_field_num(L, options_idx, "left_blank",    0.0);
+    double right_blank   = lua_opt_field_num(L, options_idx, "right_blank",   0.0);
 
     int flip_y = 1;
     int rows   = 0;
@@ -1842,28 +1804,23 @@ static int renderlib_protrusion(lua_State *L)
         lua_pop(L, 1);
     }
 
-    if (ink_threshold  < 0.0) { ink_threshold  = 0.0; }
-    if (ink_threshold  > 1.0) { ink_threshold  = 1.0; }
-    if (deadzone       < 0.0) { deadzone       = 0.0; }
-    if (gain           < 0.0) { gain           = 0.0; }
-    if (max_protrusion < 0.0) { max_protrusion = 0.0; }
-    if (xheight        < 0.0) { xheight        = 0.0; }
-    if (left_reach     < 0.0) { left_reach     = 0.0; }
-    if (right_reach    < 0.0) { right_reach    = 0.0; }
-    if (left_blank     < 0.0) { left_blank     = 0.0; }
-    if (right_blank    < 0.0) { right_blank    = 0.0; }
+    if (ink_threshold < 0.0) { ink_threshold = 0.0; }
+    if (ink_threshold > 1.0) { ink_threshold = 1.0; }
+    if (xheight       < 0.0) { xheight       = 0.0; }
+    if (left_reach    < 0.0) { left_reach    = 0.0; }
+    if (right_reach   < 0.0) { right_reach   = 0.0; }
+    if (left_blank    < 0.0) { left_blank    = 0.0; }
+    if (right_blank   < 0.0) { right_blank   = 0.0; }
 
     int threshold_byte = (int) lround(ink_threshold * 255.0);
     int nx             = bm->nx;
     int ny             = bm->ny;
     int nz             = bm->nz;
-    int *row_y         = lmt_memory_malloc((size_t) ny * sizeof(int));
     int *row_left      = lmt_memory_malloc((size_t) ny * sizeof(int));
     int *row_right     = lmt_memory_malloc((size_t) ny * sizeof(int));
     int *row_index     = lmt_memory_malloc((size_t) ny * sizeof(int));
 
-    if (! row_y || ! row_left || ! row_right || ! row_index) {
-        if (row_y)     { lmt_memory_free(row_y); }
+    if (! row_left || ! row_right || ! row_index) {
         if (row_left)  { lmt_memory_free(row_left); }
         if (row_right) { lmt_memory_free(row_right); }
         if (row_index) { lmt_memory_free(row_index); }
@@ -1871,8 +1828,6 @@ static int renderlib_protrusion(lua_State *L)
     }
 
     int    active_rows = 0;
-    int    g_min_x     = nx;
-    int    g_max_x     = -1;
     int    band_rows   = 0;
     double left_white  = 0.0;
     double right_white = 0.0;
@@ -1911,17 +1866,10 @@ static int renderlib_protrusion(lua_State *L)
         }
 
         if (l_x >= 0 && r_x >= l_x) {
-            row_y[active_rows]     = y;
             row_left[active_rows]  = l_x;
             row_right[active_rows] = r_x;
             row_index[y]           = active_rows;
             active_rows++;
-            if (l_x < g_min_x) {
-                g_min_x = l_x;
-            }
-            if (r_x > g_max_x) {
-                g_max_x = r_x;
-            }
         } else {
             row_index[y] = -1;
         }
@@ -2006,78 +1954,11 @@ static int renderlib_protrusion(lua_State *L)
         right_white /= band_rows;
     }
 
-    double left_ratio  = 0.0;
-    double right_ratio = 0.0;
-    double left_p      = 0.0;
-    double right_p     = 0.0;
-
-    if (active_rows > 0 && g_max_x >= g_min_x) {
-        double ink_span = (double) (g_max_x - g_min_x + 1);
-        if (ink_span < 1.0) {
-            ink_span = 1.0;
-        }
-
-        double denom_y    = (ny > 1) ? (double) (ny - 1) : 1.0;
-        double default_cy = (bm->oy != 0) ? ((double) bm->oy / denom_y) : 0.5;
-        double center_u   = lua_opt_field_num(L, options_idx, "center_u", default_cy);
-        if (center_u < 0.0) { center_u = 0.0; }
-        if (center_u > 1.0) { center_u = 1.0; }
-
-        double left_w_sum   = 0.0;
-        double left_wt_sum  = 0.0;
-        double right_w_sum  = 0.0;
-        double right_wt_sum = 0.0;
-
-        for (int i = 0; i < active_rows; i++) {
-            double raw_u    = (double) row_y[i] / denom_y;
-            double u        = flip_y ? raw_u : (1.0 - raw_u);
-            double centered = u - center_u;
-
-            double w_l = 1.0 + left_y_bias  * centered;
-            double w_r = 1.0 + right_y_bias * centered;
-            if (w_l < 0.0) {
-                w_l = 0.0;
-            }
-            if (w_r < 0.0) {
-                w_r = 0.0;
-            }
-
-            double l_in = ((double) (row_left[i] - g_min_x     ) / ink_span) - deadzone;
-            double r_in = ((double) (g_max_x     - row_right[i]) / ink_span) - deadzone;
-
-            if (l_in > 0.0) {
-                left_w_sum  += l_in * w_l;
-                left_wt_sum += w_l;
-            }
-            if (r_in > 0.0) {
-                right_w_sum  += r_in * w_r;
-                right_wt_sum += w_r;
-            }
-        }
-
-        left_ratio  = (left_wt_sum  > 0.0) ? (left_w_sum  / left_wt_sum ) : 0.0;
-        right_ratio = (right_wt_sum > 0.0) ? (right_w_sum / right_wt_sum) : 0.0;
-
-        left_p  = left_ratio  * gain;
-        right_p = right_ratio * gain;
-        if (left_p  > max_protrusion) {
-            left_p  = max_protrusion;
-        }
-        if (right_p > max_protrusion) {
-            right_p = max_protrusion;
-        }
-    }
-
-    lmt_memory_free(row_y);
     lmt_memory_free(row_left);
     lmt_memory_free(row_right);
     lmt_memory_free(row_index);
 
-    lua_createtable(L, 0, 8);
-    lua_pushnumber (L, left_p);      lua_setfield(L, -2, "left");
-    lua_pushnumber (L, right_p);     lua_setfield(L, -2, "right");
-    lua_pushnumber (L, left_ratio);  lua_setfield(L, -2, "left_ratio");
-    lua_pushnumber (L, right_ratio); lua_setfield(L, -2, "right_ratio");
+    lua_createtable(L, 0, 4);
     lua_pushinteger(L, active_rows); lua_setfield(L, -2, "active_rows");
     lua_pushnumber (L, left_white);  lua_setfield(L, -2, "left_white");
     lua_pushnumber (L, right_white); lua_setfield(L, -2, "right_white");
@@ -2090,7 +1971,7 @@ static int renderlib_protrusion(lua_State *L)
 
 /*tex
 
-Asymmetric raster expansion and compression heuristic for \type{render.expansion(bm, options)}:
+The inner white of a glyph for its expansion and compression, \type{render.expansion(bm, options)}:
 
 \startitemize
 
@@ -2098,20 +1979,6 @@ Asymmetric raster expansion and compression heuristic for \type{render.expansion
     \type{ink_threshold = 0.25}: Pixel coverage threshold (in \type{[0.0, 1.0]}, mapped to
     \type{0..255}) separating inked pixels from background/anti-aliasing fringe. Requires
     \type{invert = true} during glyph rasterization so ink corresponds to high values.
-\stopitem
-
-\startitem
-    \type{stretch_gain = 0.50} and \type{shrink_gain = 0.35}: Separate sensitivity weights
-    for stretching (expansion) vs. shrinking (compression). Stretching penalizes wide
-    \type{aspect_ratio} and high \type{fill_ratio} so round or wide shapes (\type{O},
-    \type{o}, \type{W}) do not look bloated; shrinking penalizes dense/heavy fill more
-    cautiously so tight counters and stems do not clog during line compression.
-\stopitem
-
-\startitem
-    \type{min_exp = 0.45} and \type{max_exp = 1.00} (with optional \type{min_comp} /
-    \type{max_comp} falling back to \type{min_exp} / \type{max_exp}): Clamps each directional
-    factor independently so both vectors stay in a predictable range.
 \stopitem
 
 \startitem
@@ -2142,23 +2009,13 @@ static int renderlib_expansion(lua_State *L)
 {
     bytemap_data *bm = bytemaplib_valid(L, 1);
     if (! bm || ! bm->data || ! bytemap_okay(bm->nx, bm->ny, bm->nz)) {
-        lua_createtable(L, 0, 5);
-        lua_pushnumber(L, 1.0); lua_setfield(L, -2, "expansion");
-        lua_pushnumber(L, 1.0); lua_setfield(L, -2, "compression");
-        lua_pushnumber(L, 0.0); lua_setfield(L, -2, "fill_ratio");
-        lua_pushnumber(L, 0.0); lua_setfield(L, -2, "aspect_ratio");
+        lua_createtable(L, 0, 1);
         lua_pushnumber(L, 0.0); lua_setfield(L, -2, "gap");
         return 1;
     }
 
     int    options_idx   = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
     double ink_threshold = lua_opt_field_num(L, options_idx, "ink_threshold", 0.25);
-    double stretch_gain  = lua_opt_field_num(L, options_idx, "stretch_gain",  lua_opt_field_num(L, options_idx, "gain", 0.50));
-    double shrink_gain   = lua_opt_field_num(L, options_idx, "shrink_gain",   stretch_gain * 0.70);
-    double min_exp       = lua_opt_field_num(L, options_idx, "min_exp",       0.45);
-    double max_exp       = lua_opt_field_num(L, options_idx, "max_exp",       1.00);
-    double min_comp      = lua_opt_field_num(L, options_idx, "min_comp",      min_exp);
-    double max_comp      = lua_opt_field_num(L, options_idx, "max_comp",      max_exp);
     double xheight       = lua_opt_field_num(L, options_idx, "xheight",       0.0);
     double sliver        = lua_opt_field_num(L, options_idx, "sliver",        0.0);
 
@@ -2177,24 +2034,14 @@ static int renderlib_expansion(lua_State *L)
         lua_pop(L, 1);
     }
 
-    if (ink_threshold < 0.0     ) { ink_threshold = 0.0;      }
-    if (ink_threshold > 1.0     ) { ink_threshold = 1.0;      }
-    if (stretch_gain  < 0.0     ) { stretch_gain  = 0.0;      }
-    if (shrink_gain   < 0.0     ) { shrink_gain   = 0.0;      }
-    if (min_exp       < 0.0     ) { min_exp       = 0.0;      }
-    if (max_exp       < min_exp ) { max_exp       = min_exp;  }
-    if (min_comp      < 0.0     ) { min_comp      = 0.0;      }
-    if (max_comp      < min_comp) { max_comp      = min_comp; }
-    if (sliver        < 0.0     ) { sliver        = 0.0;      }
+    if (ink_threshold < 0.0) { ink_threshold = 0.0; }
+    if (ink_threshold > 1.0) { ink_threshold = 1.0; }
+    if (sliver        < 0.0) { sliver        = 0.0; }
 
     int       threshold_byte = (int) lround(ink_threshold * 255.0);
     int       nx             = bm->nx;
     int       ny             = bm->ny;
     int       nz             = bm->nz;
-    int       active_rows    = 0;
-    int       g_min_x        = nx;
-    int       g_max_x        = -1;
-    long long ink_pixels     = 0;
     long long gap_pixels     = 0;
     int       gap_rows       = 0;
     int       runs_idx       = 0;
@@ -2206,7 +2053,6 @@ static int renderlib_expansion(lua_State *L)
     }
 
     for (int y = 0; y < ny; y++) {
-        int l_x     = -1;
         int r_x     = -1;
         int row_gap = 0;
         int row_pos = 0;
@@ -2233,21 +2079,14 @@ static int renderlib_expansion(lua_State *L)
                 }
             }
             if (v >= threshold_byte) {
-                if (l_x < 0) { l_x = x; }
                 if (in_band && r_x >= 0 && x - r_x - 1 > sliver && (row_gap == 0 || x - r_x - 1 < row_gap)) {
                     row_gap = x - r_x - 1;
                     row_pos = r_x + 1;
                 }
                 r_x = x;
-                ink_pixels++;
             }
         }
 
-        if (l_x >= 0 && r_x >= l_x) {
-            active_rows++;
-            if (l_x < g_min_x) { g_min_x = l_x; }
-            if (r_x > g_max_x) { g_max_x = r_x; }
-        }
         if (row_gap > 0) {
             gap_pixels += row_gap;
             gap_rows++;
@@ -2263,36 +2102,8 @@ static int renderlib_expansion(lua_State *L)
 
     double gap = (gap_rows > 0) ? ((double) gap_pixels / (double) gap_rows / bm->scale) : 0.0;
 
-    double expansion    = max_exp;
-    double compression  = max_comp;
-    double fill_ratio   = 0.0;
-    double aspect_ratio = 0.0;
-
-    if (active_rows > 0 && g_max_x >= g_min_x) {
-        double ink_span = (double) (g_max_x - g_min_x + 1);
-        double box_area = ink_span * (double) active_rows;
-        fill_ratio   = (box_area > 0.0) ? ((double) ink_pixels / box_area) : 0.0;
-        aspect_ratio = ink_span / (double) active_rows;
-
-        /* Stretch is sensitive to wide aspect + fill; shrink focuses more on fill density */
-        double stretch_penalty = (fill_ratio * 0.55 + aspect_ratio * 0.25) * stretch_gain;
-        double shrink_penalty  = (fill_ratio * 0.65 + aspect_ratio * 0.10) * shrink_gain;
-
-        expansion   = max_exp  - stretch_penalty;
-        compression = max_comp - shrink_penalty;
-
-        if (expansion   < min_exp)   { expansion = min_exp; }
-        if (expansion   > max_exp)   { expansion = max_exp; }
-        if (compression < min_comp)  { compression = min_comp; }
-        if (compression > max_comp)  { compression = max_comp; }
-    }
-
-    lua_createtable(L, 0, 6);
-    lua_pushnumber(L, expansion);    lua_setfield(L, -2, "expansion");
-    lua_pushnumber(L, compression);  lua_setfield(L, -2, "compression");
-    lua_pushnumber(L, fill_ratio);   lua_setfield(L, -2, "fill_ratio");
-    lua_pushnumber(L, aspect_ratio); lua_setfield(L, -2, "aspect_ratio");
-    lua_pushnumber(L, gap);          lua_setfield(L, -2, "gap");
+    lua_createtable(L, 0, 2);
+    lua_pushnumber(L, gap); lua_setfield(L, -2, "gap");
     if (runs_idx) {
         lua_pushvalue(L, runs_idx);
         lua_setfield(L, -2, "runs");
