@@ -2329,6 +2329,104 @@ static int renderlib_outline(lua_State *L)
     return 1;
 }
 
+/*
+    render.profile(bm, options) -> table
+
+    the vertical profile of a glyph bytemap (as made by render.glyph, with the ink high): per
+    slice of `step` font units (at least a column of pixels, which is the default) from the
+    left of the bytemap, the height of the highest ink above the baseline and the depth of the
+    lowest ink below it, in font units, so that the middle of an A has a negative depth; a
+    slice without ink gets zero for both; a pixel is ink from `ink_threshold` on (any ink by
+    default) and counts up to its edges, so that the profile is at most a pixel too large and
+    never too small; the baseline is the row `oy` of the bytemap (rounded by render.glyph);
+    the table has `first` (the left of the first slice, in font units from the origin),
+    `step`, `heights` and `depths`; `flip_y` as for render.glyph
+*/
+
+static int renderlib_profile(lua_State *L)
+{
+    bytemap_data *bm = bytemaplib_valid(L, 1);
+    if (! bm || ! bm->data || ! bytemap_okay(bm->nx, bm->ny, bm->nz) || ! (bm->scale > 0.0)) {
+        return 0;
+    }
+
+    int    options_idx   = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double ink_threshold = lua_opt_field_num(L, options_idx, "ink_threshold", 0.0);
+    double step          = lua_opt_field_num(L, options_idx, "step",          0.0);
+    int    flip_y        = 1;
+
+    if (options_idx) {
+        lua_getfield(L, options_idx, "flip_y");
+        if (lua_type(L, -1) == LUA_TBOOLEAN) {
+            flip_y = lua_toboolean(L, -1);
+        }
+        lua_pop(L, 1);
+    }
+
+    double scale     = bm->scale;
+    double columns   = fmax(step * scale, 1.0); /* pixels per slice */
+    int    threshold = (int) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
+    int    nx        = bm->nx;
+    int    ny        = bm->ny;
+    int    nz        = bm->nz;
+    int    slices    = (int) floor(((double) nx - 0.5) / columns) + 1;
+    double *heights  = lmt_memory_malloc((size_t) slices * 2 * sizeof(double));
+
+    if (! heights) {
+        return luaL_error(L, "out of memory in render.profile");
+    }
+
+    double *depths = heights + slices;
+
+    if (threshold < 1) { threshold = 1; }
+
+    for (int i = 0; i < slices; i++) {
+        heights[i] = -INFINITY;
+        depths[i]  = -INFINITY;
+    }
+
+    for (int x = 0; x < nx; x++) {
+        int first = -1;
+        int last  = -1;
+        for (int y = 0; y < ny; y++) {
+            if (bm->data[((size_t) y * (size_t) nx + (size_t) x) * (size_t) nz] >= threshold) {
+                if (first < 0) {
+                    first = y;
+                }
+                last = y;
+            }
+        }
+        if (first >= 0) {
+            /* the top of the highest row with ink and the bottom of the lowest, in pixels */
+            double height = flip_y ? (double) (bm->oy - first)    : (double) (last + 1 - bm->oy);
+            double depth  = flip_y ? (double) (last + 1 - bm->oy) : (double) (bm->oy - first);
+            int    slice  = (int) floor(((double) x + 0.5) / columns);
+            heights[slice] = fmax(heights[slice], height);
+            depths [slice] = fmax(depths [slice], depth);
+        }
+    }
+
+    lua_createtable(L, 0, 4);
+    lua_pushnumber(L, - (double) bm->ox / scale);
+    lua_setfield(L, -2, "first");
+    lua_pushnumber(L, columns / scale);
+    lua_setfield(L, -2, "step");
+    lua_createtable(L, slices, 0);
+    for (int i = 0; i < slices; i++) {
+        lua_pushnumber(L, isfinite(heights[i]) ? heights[i] / scale : 0.0);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "heights");
+    lua_createtable(L, slices, 0);
+    for (int i = 0; i < slices; i++) {
+        lua_pushnumber(L, isfinite(depths[i]) ? depths[i] / scale : 0.0);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "depths");
+    lmt_memory_free(heights);
+    return 1;
+}
+
 static struct luaL_Reg renderlib_function_list[] = {
     { "glyph",      renderlib_glyph      },
     { "chamfer",    renderlib_chamfer    },
@@ -2338,6 +2436,7 @@ static struct luaL_Reg renderlib_function_list[] = {
     { "protrusion", renderlib_protrusion },
     { "expansion",  renderlib_expansion  },
     { "outline",    renderlib_outline    },
+    { "profile",    renderlib_profile    },
     { NULL,         NULL                 },
 };
 

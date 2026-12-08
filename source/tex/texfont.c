@@ -1705,10 +1705,13 @@ static halfword tex_aux_do_handle_kerning(halfword root, halfword init_left, hal
 static void tex_aux_handle_discretionary_kerning(halfword target, int location, halfword left, halfword right)
 {
     halfword node = tex_aux_discretionary_node(target, location);
-    if (node_head(node)) {
+    /*tex The empty replace of a hyphenation point gets the kern of the glyphs around it. */
+    if (node_head(node) || (left && right)) {
         tex_aux_do_handle_kerning(node, left, right);
-        node_prev(node_head(node)) = null;
-        node_tail(node) = tex_tail_of_node_list(node_head(node));
+        if (node_head(node)) {
+            node_prev(node_head(node)) = null;
+            node_tail(node) = tex_tail_of_node_list(node_head(node));
+        }
     }
 }
 
