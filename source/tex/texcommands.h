@@ -1427,6 +1427,7 @@ typedef enum tex_math_script_codes {
     ignore_empty_super_script_code  = 0x10,
     ignore_empty_sub_script_code    = 0x20,
     ignore_empty_prime_script_code  = 0x40,
+    aligned_pre_scripts_code        = 0x80,
 } tex_math_script_codes;
 
 /*tex

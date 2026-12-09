@@ -6127,6 +6127,7 @@ static int texlib_getnoadoptionvalues(lua_State *L)
     lua_set_string_by_index(L, noad_option_no_more_scripts,            "nomorescripts");
     lua_set_string_by_index(L, noad_option_carry_over_classes,         "carryoverclasses");
     lua_set_string_by_index(L, noad_option_use_callback,               "usecallback");
+    lua_set_string_by_index(L, noad_option_aligned_pre_scripts,        "alignedprescripts");
     return 1;
 }
 
@@ -6386,6 +6387,7 @@ static int texlib_getmathscriptsmodevalues(lua_State *L)
     lua_set_string_by_index(L, ignore_empty_super_script_code,  "ignoreemptysuper");
     lua_set_string_by_index(L, ignore_empty_sub_script_code,    "ignoreemptysub");
     lua_set_string_by_index(L, ignore_empty_prime_script_code,  "ignoreemptyprime");
+    lua_set_string_by_index(L, aligned_pre_scripts_code,        "alignedpre"); /* could be "prescript" but we leave script out above too */
     return 1;
 }
 

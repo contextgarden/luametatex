@@ -475,6 +475,9 @@ static inline void tex_math_set_scripts_options(halfword n)
     if (math_scripts_mode_par & ignore_empty_prime_script_code) {
         noad_options(n) |= noad_option_ignore_empty_prime_script;
     }
+    if (math_scripts_mode_par & aligned_pre_scripts_code) {
+        noad_options(n) |= noad_option_aligned_pre_scripts;
+    }
 }
 
 /*tex identity style */

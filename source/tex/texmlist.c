@@ -5521,6 +5521,27 @@ static halfword tex_aux_analyze_script(halfword init, scriptdata *data)
 }
 
 /*tex
+    In a prescript it is the last character that faces the nucleus, so there we only look at a
+    single one, braced or not.
+*/
+
+static halfword tex_aux_analyze_prescript(halfword init, scriptdata *data)
+{
+    if (init) {
+        switch (node_type(init)) {
+            case math_char_node:
+                return tex_aux_analyze_script(init, data);
+            case sub_mlist_node:
+                if (math_kernel_list(init) && ! node_next(math_kernel_list(init))) {
+                    return tex_aux_analyze_script(init, data);
+                }
+                break;
+        }
+    }
+    return null;
+}
+
+/*tex
 
     These prescripts are kind of special. For instance, should top and bottom scripts be aligned?
     When there is are two top or two bottom, should we then just use the maxima? Watch out, the
@@ -5718,6 +5739,31 @@ static scaled tex_aux_find_math_kern_simple(halfword f, int c, int cmd, int *fou
     }
 }
 
+/*tex
+
+    A prescript gets the corner kern of the nucleus that it faces and, when it is a single
+    character, also its own corner that faces the nucleus, as postscripts do: the bottom left of
+    the nucleus and the top right of a presubscript, the top left of the nucleus and the bottom
+    right of a presuperscript. We use the simple kerns here, each scaled to its own size.
+
+*/
+
+static scaled tex_aux_find_math_pre_kern(halfword kernel, scriptdata *script, int side, int scriptside)
+{
+    halfword fnt = glyph_font(kernel);
+    scaled   krn = tex_aux_math_x_size_scaled(fnt, tex_aux_math_kern_at(fnt, glyph_character(kernel), side, 0, 1), lmt_math_state.size);
+    if (script->node &&
+        tex_aux_math_engine_control(fnt, math_control_staircase_kern) &&
+        tex_aux_math_engine_control(script->fnt, math_control_staircase_kern) &&
+        tex_char_exists(script->fnt, script->chr)) {
+        halfword scriptsize = lmt_math_state.size < 2 ? lmt_math_state.size + 1 : lmt_math_state.size;
+        krn += tex_aux_math_x_size_scaled(script->fnt, tex_aux_math_kern_at(script->fnt, script->chr, scriptside, 0, 1), scriptsize);
+    }
+    return krn;
+}
+
+/*
+
 static inline scaled tex_aux_max_left_kern_value(scaled *kerns, int n)
 {
     if (kerns && n > 0) {
@@ -5764,8 +5810,6 @@ static scaled tex_aux_math_left_kern(halfword fnt, int chr)
         return 0;
     }
 }
-
-/*
 
 static inline scaled tex_aux_max_right_kern_value(scaled *kerns, int n)
 {
@@ -6127,7 +6171,8 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
     scriptdata presubdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
     scriptdata presupdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
     scriptdata primedata   = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scaled maxleftkern = 0;
+    scaled presubkern = 0;
+    scaled presupkern = 0;
  // scaled maxrightkern = 0;
     scaled leftslack = 0;
     scaled rightslack = 0;
@@ -6223,9 +6268,19 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
             postsubdata.node = tex_aux_analyze_script(noad_subscr(target), &postsubdata);
             postsupdata.node = tex_aux_analyze_script(noad_supscr(target), &postsupdata);
             primedata.node = tex_aux_analyze_script(noad_prime(target), &primedata);
-            maxleftkern = tex_aux_math_left_kern(glyph_font(kernel), glyph_character(kernel));
+            presubdata.node = tex_aux_analyze_prescript(noad_subprescr(target), &presubdata);
+            presupdata.node = tex_aux_analyze_prescript(noad_supprescr(target), &presupdata);
+            presubkern = noad_subprescr(target) ? tex_aux_find_math_pre_kern(kernel, &presubdata, bottom_left_kern, top_right_kern) : 0;
+            presupkern = noad_supprescr(target) ? tex_aux_find_math_pre_kern(kernel, &presupdata, top_left_kern, bottom_right_kern) : 0;
          // maxrightkern = tex_aux_math_right_kern(glyph_font(kernel), glyph_character(kernel));
-            maxleftkern = tex_aux_math_x_size_scaled(glyph_font(kernel), maxleftkern, lmt_math_state.size);
+            if (has_noad_option_aligned_pre_scripts(target) && noad_subprescr(target) && noad_supprescr(target)) {
+                /*tex Aligned prescripts share the larger kern, so that both stay clear of the nucleus. */
+                if (presubkern > presupkern) {
+                    presupkern = presubkern;
+                } else {
+                    presubkern = presupkern;
+                }
+            }
             prime_up = 0;
             shift_up = 0;
             shift_down = 0;
@@ -6400,8 +6455,8 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
         presupdata.slack = tex_get_math_x_parameter_checked(style, math_parameter_extra_superprescript_space);
         presupdata.slack += tex_round_xn_over_d(tex_get_math_x_parameter_default(style, math_parameter_space_before_script, 0), script_space_before_factor_par, scaling_factor);
         presupdata.box = tex_aux_clean_box(noad_supprescr(target), (has_noad_option_nosupprescript(target) ? style : tex_math_style_variant(style, math_parameter_superscript_variant)), style, math_sup_list, 0, NULL);
-        if (maxleftkern) {
-            tex_aux_append_hkern_to_box_list(presupdata.box, maxleftkern, math_shape_kern_subtype, "max left shape");
+        if (presupkern) {
+            tex_aux_append_hkern_to_box_list(presupdata.box, presupkern, math_shape_kern_subtype, "pre sup shape");
         }
         if (extra) {
             box_height(presupdata.box) += extra;
@@ -6419,8 +6474,8 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
         presubdata.slack = tex_get_math_x_parameter_checked(style, math_parameter_extra_subprescript_space);
         presubdata.slack += tex_round_xn_over_d(tex_get_math_x_parameter_default(style, math_parameter_space_before_script, 0), script_space_before_factor_par, scaling_factor);
         presubdata.box = tex_aux_clean_box(noad_subprescr(target), (has_noad_option_nosubprescript(target) ? style : tex_math_style_variant(style, math_parameter_subscript_variant)), style, math_sub_list, 0, NULL);
-        if (maxleftkern) {
-            tex_aux_append_hkern_to_box_list(presubdata.box, maxleftkern, math_shape_kern_subtype, "max left shape");
+        if (presubkern) {
+            tex_aux_append_hkern_to_box_list(presubdata.box, presubkern, math_shape_kern_subtype, "pre sub shape");
         }
         if (extra) {
             box_depth(presubdata.box) += extra;

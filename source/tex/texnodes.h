@@ -2471,6 +2471,7 @@ typedef enum noad_options {
 # define noad_option_no_more_scripts            (uint64_t) 0x0100000000000000
 # define noad_option_carry_over_classes         (uint64_t) 0x0200000000000000
 # define noad_option_use_callback               (uint64_t) 0x0400000000000000
+# define noad_option_aligned_pre_scripts        (uint64_t) 0x0800000000000000
 
 # define has_option(a,b)   (((a) & (b)) == (b))
 # define unset_option(a,b) ((a) & ~(b))
@@ -2557,6 +2558,7 @@ static inline int has_noad_no_script_option(halfword n, halfword option)
 # define has_noad_option_inherit_class(a)              (has_option(noad_options(a), noad_option_inherit_class))
 # define has_noad_option_discard_shape_kern(a)         (has_option(noad_options(a), noad_option_discard_shape_kern))
 # define has_noad_option_realign_scripts(a)            (has_option(noad_options(a), noad_option_realign_scripts))
+# define has_noad_option_aligned_pre_scripts(a)        (has_option(noad_options(a), noad_option_aligned_pre_scripts))
 # define has_noad_option_ignore_empty_sub_script(a)    (has_option(noad_options(a), noad_option_ignore_empty_sub_script))
 # define has_noad_option_ignore_empty_super_script(a)  (has_option(noad_options(a), noad_option_ignore_empty_super_script))
 # define has_noad_option_ignore_empty_prime_script(a)  (has_option(noad_options(a), noad_option_ignore_empty_prime_script))
