@@ -7066,6 +7066,10 @@ void tex_fixup_math_parameters(int fam, int size, int f, int level)
     tex_aux_define_all_math_parameters(size, math_parameter_flattened_accent_top_shift_up,      tex_aux_get_font_math_parameter(scale, f, FlattenedAccentTopShiftUp),       level); /* engine, undefined */
     tex_aux_define_all_math_parameters(size, math_parameter_flattened_accent_bottom_shift_down, tex_aux_get_font_math_parameter(scale, f, FlattenedAccentBottomShiftDown),  level); /* engine, undefined */
     tex_aux_define_all_math_parameters(size, math_parameter_delimiter_extend_margin,            tex_aux_get_font_math_parameter(scale, f, DelimiterExtendMargin),           level); /* engine, undefined */
+    tex_aux_define_all_math_parameters(size, math_parameter_top_left_kern_bottom,               tex_aux_get_font_math_parameter(scale, f, TopLeftKernBottom),               level); /* engine, undefined */
+    tex_aux_define_all_math_parameters(size, math_parameter_top_right_kern_bottom,              tex_aux_get_font_math_parameter(scale, f, TopRightKernBottom),              level); /* engine, undefined */
+    tex_aux_define_all_math_parameters(size, math_parameter_bottom_left_kern_top,               tex_aux_get_font_math_parameter(scale, f, BottomLeftKernTop),               level); /* engine, undefined */
+    tex_aux_define_all_math_parameters(size, math_parameter_bottom_right_kern_top,              tex_aux_get_font_math_parameter(scale, f, BottomRightKernTop),              level); /* engine, undefined */
     tex_aux_define_all_math_parameters(size, math_parameter_radical_extensible_after,           tex_aux_get_font_math_parameter(scale, f, RadicalKernAfterExtensible),      level); /* engine, undefined */
     tex_aux_define_all_math_parameters(size, math_parameter_radical_extensible_before,          tex_aux_get_font_math_parameter(scale, f, RadicalKernBeforeExtensible),     level); /* engine, undefined */
 

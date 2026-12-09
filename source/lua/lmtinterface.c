@@ -499,6 +499,11 @@ void lmt_initialize_interface(void)
     set_math_parameter_value(math_parameter_delimiter_shortfall,                math_dimension_parameter,  delimitershortfall);
     set_math_parameter_value(math_parameter_delimiter_extend_margin,            math_dimension_parameter,  delimiterextendmargin);
 
+    set_math_parameter_value(math_parameter_top_left_kern_bottom,               math_dimension_parameter,  topleftkernbottom);
+    set_math_parameter_value(math_parameter_top_right_kern_bottom,              math_dimension_parameter,  toprightkernbottom);
+    set_math_parameter_value(math_parameter_bottom_left_kern_top,               math_dimension_parameter,  bottomleftkerntop);
+    set_math_parameter_value(math_parameter_bottom_right_kern_top,              math_dimension_parameter,  bottomrightkerntop);
+
     set_math_parameter_value(math_parameter_over_line_variant,                  math_style_parameter,      overlinevariant);
     set_math_parameter_value(math_parameter_under_line_variant,                 math_style_parameter,      underlinevariant);
     set_math_parameter_value(math_parameter_over_delimiter_variant,             math_style_parameter,      overdelimitervariant);
@@ -617,4 +622,8 @@ void lmt_initialize_interface(void)
     set_math_font_parameter(DelimiterDisplayPercent,                  math_integer_parameter);
     set_math_font_parameter(DelimiterDisplayShortfall,                math_dimension_parameter);
     set_math_font_parameter(DelimiterExtendMargin,                    math_dimension_parameter);
+    set_math_font_parameter(TopLeftKernBottom,                        math_dimension_parameter);
+    set_math_font_parameter(TopRightKernBottom,                       math_dimension_parameter);
+    set_math_font_parameter(BottomLeftKernTop,                        math_dimension_parameter);
+    set_math_font_parameter(BottomRightKernTop,                       math_dimension_parameter);
 }

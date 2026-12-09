@@ -1615,6 +1615,8 @@ void tex_initialize_commands(void)
         tex_primitive(luatex_command,     no_legacy,       "Umathaxis",                      math_parameter_cmd,     math_parameter_axis,                             0);
      /* tex_primitive(luatex_command,     no_legacy,       "Umathbinbinspacing",             math_parameter_cmd,     math_parameter_binary_binary_spacing, 0); */ /* Gone, as are more of these! */
         tex_primitive(luametatex_command, no_legacy,       "Umathbottomaccentvariant",       math_parameter_cmd,     math_parameter_bottom_accent_variant,            0);
+        tex_primitive(luametatex_command, no_legacy,       "Umathbottomleftkerntop",         math_parameter_cmd,     math_parameter_bottom_left_kern_top,             0);
+        tex_primitive(luametatex_command, no_legacy,       "Umathbottomrightkerntop",        math_parameter_cmd,     math_parameter_bottom_right_kern_top,            0);
         tex_primitive(luatex_command,     no_legacy,       "Umathconnectoroverlapmin",       math_parameter_cmd,     math_parameter_connector_overlap_min,            0);
         tex_primitive(luametatex_command, no_legacy,       "Umathdegreevariant",             math_parameter_cmd,     math_parameter_accent_variant,                   0);
         tex_primitive(luametatex_command, no_legacy,       "Umathdelimiterextendmargin",     math_parameter_cmd,     math_parameter_delimiter_extend_margin,          0);
@@ -1704,6 +1706,8 @@ void tex_initialize_commands(void)
         tex_primitive(luatex_command,     no_legacy,       "Umathsupshiftup",                math_parameter_cmd,     math_parameter_superscript_shift_up,             0);
         tex_primitive(luatex_command,     no_legacy,       "Umathsupsubbottommax",           math_parameter_cmd,     math_parameter_superscript_subscript_bottom_max, 0);
         tex_primitive(luametatex_command, no_legacy,       "Umathtopaccentvariant",          math_parameter_cmd,     math_parameter_top_accent_variant,               0);
+        tex_primitive(luametatex_command, no_legacy,       "Umathtopleftkernbottom",         math_parameter_cmd,     math_parameter_top_left_kern_bottom,             0);
+        tex_primitive(luametatex_command, no_legacy,       "Umathtoprightkernbottom",        math_parameter_cmd,     math_parameter_top_right_kern_bottom,            0);
         tex_primitive(luatex_command,     no_legacy,       "Umathunderbarkern",              math_parameter_cmd,     math_parameter_underbar_kern,                    0);
         tex_primitive(luatex_command,     no_legacy,       "Umathunderbarrule",              math_parameter_cmd,     math_parameter_underbar_rule,                    0);
         tex_primitive(luatex_command,     no_legacy,       "Umathunderbarvgap",              math_parameter_cmd,     math_parameter_underbar_vgap,                    0);

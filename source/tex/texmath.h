@@ -181,6 +181,11 @@ typedef enum math_parameters {
     math_parameter_delimiter_shortfall,
     math_parameter_delimiter_extend_margin,
     /* */
+    math_parameter_top_left_kern_bottom,
+    math_parameter_top_right_kern_bottom,
+    math_parameter_bottom_left_kern_top,
+    math_parameter_bottom_right_kern_top,
+    /* */
     /*tex This is overkill as we now set them per style. */
     /* */
     math_parameter_over_line_variant,
@@ -470,6 +475,10 @@ Hans) overhauled the math engine.
 \NC DelimiterPercent                  \NC           \NC \NC \NR     
 \NC DelimiterShortfall                \NC           \NC \NC \NR     
 \NC DelimiterExtendMargin             \NC           \NC \NC \NR
+\NC TopLeftKernBottom                 \NC undefined \NC \NC \NR
+\NC TopRightKernBottom                \NC undefined \NC \NC \NR
+\NC BottomLeftKernTop                 \NC undefined \NC \NC \NR
+\NC BottomRightKernTop                \NC undefined \NC \NC \NR
 \stoptabulate
 
 */
@@ -569,6 +578,10 @@ typedef enum math_parameter_codes {
     DelimiterDisplayPercent,                       
     DelimiterDisplayShortfall,
     DelimiterExtendMargin,
+    TopLeftKernBottom,
+    TopRightKernBottom,
+    BottomLeftKernTop,
+    BottomRightKernTop,
     /* done */
     math_parameter_last_code,
 } math_parameter_codes;

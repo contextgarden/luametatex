@@ -281,6 +281,16 @@ static void tex_aux_prepend_hkern_to_box_list(halfword q, scaled delta, halfword
 
 */
 
+/*tex
+    The corners that meet a script can use their whole side, see |tex_aux_math_kern_band|: the
+    corner of the nucleus, the corner of the script, or both.
+*/
+
+typedef enum math_whole_codes {
+    math_whole_kernel = 0x1,
+    math_whole_script = 0x2,
+} math_whole_codes;
+
 typedef struct scriptdata {
     halfword node;
     halfword fnt;
@@ -290,6 +300,7 @@ typedef struct scriptdata {
     scaled   slack;
     int      shifted;
     int      whatever;
+    int      whole;    /*tex the corners that use their whole side, see |math_whole_codes| */
 } scriptdata;
 
 typedef struct delimiterextremes {
@@ -5521,8 +5532,8 @@ static halfword tex_aux_analyze_script(halfword init, scriptdata *data)
 }
 
 /*tex
-    In a prescript it is the last character that faces the nucleus, so there we only look at a
-    single one, braced or not.
+    In a prescript it is the last character that faces the nucleus, so in a list we look at the
+    last one, ignoring trailing kerns and glue, but only when it has no scripts itself.
 */
 
 static halfword tex_aux_analyze_prescript(halfword init, scriptdata *data)
@@ -5532,8 +5543,19 @@ static halfword tex_aux_analyze_prescript(halfword init, scriptdata *data)
             case math_char_node:
                 return tex_aux_analyze_script(init, data);
             case sub_mlist_node:
-                if (math_kernel_list(init) && ! node_next(math_kernel_list(init))) {
-                    return tex_aux_analyze_script(init, data);
+                if (tex_aux_math_engine_control(null, math_control_analyze_script_nucleus_list)) {
+                    halfword last = null;
+                    for (halfword current = math_kernel_list(init); current; current = node_next(current)) {
+                        if (node_type(current) != kern_node && node_type(current) != glue_node) {
+                            last = current;
+                        }
+                    }
+                    if (last && node_type(last) == simple_noad && ! noad_has_scripts(last)) {
+                        last = noad_nucleus(last);
+                        if (node_type(last) == math_char_node && tex_aux_fetch(last, "prescript list", &(data->fnt), &(data->chr))) {
+                            return last;
+                        }
+                    }
                 }
                 break;
         }
@@ -5740,6 +5762,22 @@ static scaled tex_aux_find_math_kern_simple(halfword f, int c, int cmd, int *fou
 }
 
 /*tex
+    A corner can use the larger of the two kerns on its side, the whole side.
+*/
+
+static inline scaled tex_aux_math_side_kern_at(halfword fnt, int chr, int side, int other, int value, int whole)
+{
+    scaled krn = tex_aux_math_kern_at(fnt, chr, side, value, 0);
+    if (whole) {
+        scaled alt = tex_aux_math_kern_at(fnt, chr, other, value, 0);
+        if (alt > krn) {
+            krn = alt;
+        }
+    }
+    return krn;
+}
+
+/*tex
 
     A prescript gets the corner kern of the nucleus that it faces and, when it is a single
     character, also its own corner that faces the nucleus, as postscripts do: the bottom left of
@@ -5748,7 +5786,7 @@ static scaled tex_aux_find_math_kern_simple(halfword f, int c, int cmd, int *fou
 
 */
 
-static scaled tex_aux_find_math_pre_kern(halfword kernel, scriptdata *script, int side, int scriptside)
+static scaled tex_aux_find_math_pre_kern(halfword kernel, scriptdata *script, int side, int scriptside, int otherside)
 {
     halfword fnt = glyph_font(kernel);
     scaled   krn = tex_aux_math_x_size_scaled(fnt, tex_aux_math_kern_at(fnt, glyph_character(kernel), side, 0, 1), lmt_math_state.size);
@@ -5757,9 +5795,74 @@ static scaled tex_aux_find_math_pre_kern(halfword kernel, scriptdata *script, in
         tex_aux_math_engine_control(script->fnt, math_control_staircase_kern) &&
         tex_char_exists(script->fnt, script->chr)) {
         halfword scriptsize = lmt_math_state.size < 2 ? lmt_math_state.size + 1 : lmt_math_state.size;
-        krn += tex_aux_math_x_size_scaled(script->fnt, tex_aux_math_kern_at(script->fnt, script->chr, scriptside, 0, 1), scriptsize);
+        krn += tex_aux_math_x_size_scaled(script->fnt, tex_aux_math_side_kern_at(script->fnt, script->chr, scriptside, otherside, 0, script->whole & math_whole_script), scriptsize);
     }
     return krn;
+}
+
+/*tex
+
+    The corners are measured for the rows where the other glyph normally is, their band: the top
+    left one from the lowest bottom of a superscript up, the top right one from halfway between
+    that and the normal bottom of a superscript, the bottom right one up to the highest top of a
+    subscript, the bottom left one up to the x-height. These heights are math parameters, like
+    |\Umathtopleftkernbottom| (|TopLeftKernBottom| in a font), and when they are undefined we
+    use the ones just mentioned. When the other glyph reaches beyond that band, the corner that
+    it meets uses the whole side instead: the larger of its two kerns on that side. So does the
+    top left corner of a subscript whose nucleus reaches below it, the top right corner of a
+    presubscript whose nucleus reaches below it, the bottom right corner of a presuperscript and
+    the bottom left corner of a superscript whose nucleus reaches above it, and the top right
+    corner of a nucleus whose superscript reaches below it. The heights are those of the style of
+    the glyph that has the corner (uncramped for the default of the top right one, as measured);
+    for prescripts the shift is not yet known and the parameter stands for it, which is safe as
+    the real shift is not smaller.
+
+*/
+
+static inline scaled tex_aux_math_kern_band(int style, int parameter)
+{
+    scaled value = tex_get_math_y_parameter(style, parameter);
+    if (value != undefined_math_parameter) {
+        return value;
+    } else {
+        switch (parameter) {
+            case math_parameter_top_left_kern_bottom:
+                return tex_get_math_y_parameter_default(style, math_parameter_superscript_bottom_min, 0);
+            case math_parameter_top_right_kern_bottom:
+                style -= style % 2;
+                return (tex_get_math_y_parameter_default(style, math_parameter_superscript_shift_up, 0)
+                      + tex_get_math_y_parameter_default(style, math_parameter_superscript_bottom_min, 0)) / 2;
+            case math_parameter_bottom_left_kern_top:
+                return tex_get_math_y_parameter_default(style, math_parameter_accent_base_height, 0);
+            case math_parameter_bottom_right_kern_top:
+                return tex_get_math_y_parameter_default(style, math_parameter_subscript_top_max, 0);
+            default:
+                return 0;
+        }
+    }
+}
+
+static inline int tex_aux_math_reaches_below(scaledwhd kernelsize, scaled shift, int style, int parameter)
+{
+    int substyle = tex_math_style_variant(style, math_parameter_subscript_variant);
+    return kernelsize.dp > shift - tex_aux_math_kern_band(substyle, parameter);
+}
+
+static inline int tex_aux_math_reaches_above(scaledwhd kernelsize, scaled shift, int style, int parameter)
+{
+    int supstyle = tex_math_style_variant(style, math_parameter_superscript_variant);
+    return kernelsize.ht > shift + tex_aux_math_kern_band(supstyle, parameter);
+}
+
+static inline int tex_aux_math_script_reaches_below(halfword box, scaled shift, int style)
+{
+    return shift - box_depth(box) < tex_aux_math_kern_band(style, math_parameter_top_right_kern_bottom);
+}
+
+static inline int tex_aux_math_sup_whole(scaledwhd kernelsize, halfword box, scaled shift, int style)
+{
+    return (tex_aux_math_script_reaches_below(box, shift, style) ? math_whole_kernel : 0)
+         | (tex_aux_math_reaches_above(kernelsize, shift, style, math_parameter_bottom_left_kern_top) ? math_whole_script : 0);
 }
 
 /*
@@ -5858,7 +5961,7 @@ static scaled tex_aux_math_right_kern(halfword fnt, int chr)
 }
 */
 
-static scaled tex_aux_find_math_kern(halfword l_f, int l_c, halfword r_f, int r_c, int cmd, scaled shift, int *found)
+static scaled tex_aux_find_math_kern(halfword l_f, int l_c, halfword r_f, int r_c, int cmd, scaled shift, int whole, int *found)
 {
     if (tex_aux_math_engine_control(l_f, math_control_staircase_kern) &&
         tex_aux_math_engine_control(r_f, math_control_staircase_kern) &&
@@ -5878,13 +5981,13 @@ static scaled tex_aux_find_math_kern(halfword l_f, int l_c, halfword r_f, int r_
                 {
                     scaled corr_height_top = tex_char_height_from_font(l_f, l_c);
                     scaled corr_height_bot = -tex_char_depth_from_font(r_f, r_c) + shift;
-                    krn_l = tex_aux_math_kern_at(l_f, l_c, top_right_kern, corr_height_top, 0);
-                    krn_r = tex_aux_math_kern_at(r_f, r_c, bottom_left_kern, corr_height_top, 0);
+                    krn_l = tex_aux_math_side_kern_at(l_f, l_c, top_right_kern, bottom_right_kern, corr_height_top, whole & math_whole_kernel);
+                    krn_r = tex_aux_math_side_kern_at(r_f, r_c, bottom_left_kern, top_left_kern, corr_height_top, whole & math_whole_script);
                     krn_l = tex_aux_math_x_size_scaled(l_f, krn_l, kernelsize);
                     krn_r = tex_aux_math_x_size_scaled(r_f, krn_r, scriptsize);
                     krn = krn_l + krn_r;
-                    krn_l = tex_aux_math_kern_at(l_f, l_c, top_right_kern, corr_height_bot, 0);
-                    krn_r = tex_aux_math_kern_at(r_f, r_c, bottom_left_kern, corr_height_bot, 0);
+                    krn_l = tex_aux_math_side_kern_at(l_f, l_c, top_right_kern, bottom_right_kern, corr_height_bot, whole & math_whole_kernel);
+                    krn_r = tex_aux_math_side_kern_at(r_f, r_c, bottom_left_kern, top_left_kern, corr_height_bot, whole & math_whole_script);
                     krn_l = tex_aux_math_x_size_scaled(l_f, krn_l, kernelsize);
                     krn_r = tex_aux_math_x_size_scaled(r_f, krn_r, scriptsize);
                 }
@@ -5895,12 +5998,12 @@ static scaled tex_aux_find_math_kern(halfword l_f, int l_c, halfword r_f, int r_
                     scaled corr_height_top = tex_char_height_from_font(r_f, r_c) - shift;
                     scaled corr_height_bot = -tex_char_depth_from_font(l_f, l_c);
                     krn_l = tex_aux_math_kern_at(l_f, l_c, bottom_right_kern, corr_height_top, 0);
-                    krn_r = tex_aux_math_kern_at(r_f, r_c, top_left_kern, corr_height_top, 0);
+                    krn_r = tex_aux_math_side_kern_at(r_f, r_c, top_left_kern, bottom_left_kern, corr_height_top, whole & math_whole_script);
                     krn_l = tex_aux_math_x_size_scaled(l_f, krn_l, kernelsize);
                     krn_r = tex_aux_math_x_size_scaled(r_f, krn_r, scriptsize);
                     krn = krn_l + krn_r;
                     krn_l = tex_aux_math_kern_at(l_f, l_c, bottom_right_kern, corr_height_bot, 0);
-                    krn_r = tex_aux_math_kern_at(r_f, r_c, top_left_kern, corr_height_bot, 0);
+                    krn_r = tex_aux_math_side_kern_at(r_f, r_c, top_left_kern, bottom_left_kern, corr_height_bot, whole & math_whole_script);
                     krn_l = tex_aux_math_x_size_scaled(l_f, krn_l, kernelsize);
                     krn_r = tex_aux_math_x_size_scaled(r_f, krn_r, scriptsize);
                 }
@@ -5973,7 +6076,7 @@ static int tex_aux_get_sup_kern(halfword kernel, scriptdata *sup, scaled shift_u
         }
     }
     if (sup->node) {
-        *supkern = tex_aux_find_math_kern(glyph_font(kernel), glyph_character(kernel), sup->fnt, sup->chr, superscript_cmd, shift_up, &found);
+        *supkern = tex_aux_find_math_kern(glyph_font(kernel), glyph_character(kernel), sup->fnt, sup->chr, superscript_cmd, shift_up, sup->whole, &found);
         if (*supkern == MATH_KERN_NOT_FOUND) {
             *supkern = supshift;
         } else {
@@ -6016,7 +6119,7 @@ static int tex_aux_get_sub_kern(halfword kernel, scriptdata *sub, scaled shift_d
         }
     }
     if (sub->node) {
-        *subkern = tex_aux_find_math_kern(glyph_font(kernel), glyph_character(kernel), sub->fnt, sub->chr, subscript_cmd, shift_down, &found);
+        *subkern = tex_aux_find_math_kern(glyph_font(kernel), glyph_character(kernel), sub->fnt, sub->chr, subscript_cmd, shift_down, sub->whole, &found);
         if (*subkern == MATH_KERN_NOT_FOUND) {
             *subkern = subshift;
         } else {
@@ -6166,11 +6269,11 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
     scaled shift_down = 0;
     scaled prime_up = 0;
     /* memset: */
-    scriptdata postsubdata = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scriptdata postsupdata = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scriptdata presubdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scriptdata presupdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
-    scriptdata primedata   = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0 };
+    scriptdata postsubdata = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
+    scriptdata postsupdata = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
+    scriptdata presubdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
+    scriptdata presupdata  = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
+    scriptdata primedata   = { .node = null, .fnt = null_font, .chr = 0, .box = null, .kern = 0, .slack = 0, .shifted = 0, .whatever = 0, .whole = 0 };
     scaled presubkern = 0;
     scaled presupkern = 0;
  // scaled maxrightkern = 0;
@@ -6270,8 +6373,10 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
             primedata.node = tex_aux_analyze_script(noad_prime(target), &primedata);
             presubdata.node = tex_aux_analyze_prescript(noad_subprescr(target), &presubdata);
             presupdata.node = tex_aux_analyze_prescript(noad_supprescr(target), &presupdata);
-            presubkern = noad_subprescr(target) ? tex_aux_find_math_pre_kern(kernel, &presubdata, bottom_left_kern, top_right_kern) : 0;
-            presupkern = noad_supprescr(target) ? tex_aux_find_math_pre_kern(kernel, &presupdata, top_left_kern, bottom_right_kern) : 0;
+            presubdata.whole = tex_aux_math_reaches_below(kernelsize, tex_get_math_y_parameter_default(style, math_parameter_subscript_shift_down, 0), style, math_parameter_top_right_kern_bottom) ? math_whole_script : 0;
+            presupdata.whole = tex_aux_math_reaches_above(kernelsize, tex_get_math_y_parameter_default(style, math_parameter_superscript_shift_up, 0), style, math_parameter_bottom_right_kern_top) ? math_whole_script : 0;
+            presubkern = noad_subprescr(target) ? tex_aux_find_math_pre_kern(kernel, &presubdata, bottom_left_kern, top_right_kern, bottom_right_kern) : 0;
+            presupkern = noad_supprescr(target) ? tex_aux_find_math_pre_kern(kernel, &presupdata, top_left_kern, bottom_right_kern, top_right_kern) : 0;
          // maxrightkern = tex_aux_math_right_kern(glyph_font(kernel), glyph_character(kernel));
             if (has_noad_option_aligned_pre_scripts(target) && noad_subprescr(target) && noad_supprescr(target)) {
                 /*tex Aligned prescripts share the larger kern, so that both stay clear of the nucleus. */
@@ -6585,7 +6690,9 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
             tex_aux_get_math_sup_shifts(target, postsupdata.box, style, &shift_up); /* maybe only in else branch */
             if (postsubdata.box) {
                 tex_aux_get_math_sup_sub_shifts(target, postsupdata.box, postsubdata.box, style, &shift_up, &shift_down);
+                postsupdata.whole = tex_aux_math_sup_whole(kernelsize, postsupdata.box, shift_up, style);
                 tex_aux_get_sup_kern(kernel, &postsupdata, shift_up, supshift, &supkern, kerns, discard);
+                postsubdata.whole = tex_aux_math_reaches_below(kernelsize, shift_down, style, math_parameter_top_left_kern_bottom) ? math_whole_script : 0;
                 tex_aux_get_sub_kern(kernel, &postsubdata, shift_down, subshift, &subkern, kerns, discard);
                 if (primestate == prime_at_begin_location) {
                     primekern += supkern ;
@@ -6622,6 +6729,7 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
                     box_shift_amount(result) = shift_down;
                 }
             } else {
+                postsupdata.whole = tex_aux_math_sup_whole(kernelsize, postsupdata.box, shift_up, style);
                 tex_aux_get_sup_kern(kernel, &postsupdata, shift_up, supshift, &supkern, kerns, discard);
                 if (primestate == prime_at_begin_location) {
                     primekern += supkern ;
@@ -6637,6 +6745,7 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
             }
         } else {
            tex_aux_get_math_sub_shifts(target, postsubdata.box, style, &shift_down);
+           postsubdata.whole = tex_aux_math_reaches_below(kernelsize, shift_down, style, math_parameter_top_left_kern_bottom) ? math_whole_script : 0;
            tex_aux_get_sub_kern(kernel, &postsubdata, shift_down, subshift, &subkern, kerns, discard);
            if (primestate == prime_at_begin_location) {
                subkern = 0;
