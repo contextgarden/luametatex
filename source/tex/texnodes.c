@@ -3980,6 +3980,7 @@ halfword tex_new_glyph_node(quarterword subtype, halfword fnt, halfword chr, hal
     node_subtype(p) = subtype;
     glyph_font(p) = fnt;
     glyph_character(p) = chr;
+    glyph_control(p) = (quarterword) tex_get_cc_code(chr);
     tex_char_process(fnt, chr);
     return p;
 }

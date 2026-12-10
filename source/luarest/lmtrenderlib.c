@@ -1048,6 +1048,19 @@ static int renderlib_chamfer(lua_State *L)
     return 1;
 }
 
+/* the max over the channels at a pixel, so that 1-channel and multi-channel maps agree */
+
+static inline int bytemap_pixel_byte(const bytemap_data *bm, const unsigned char *px)
+{
+    int v = (int) px[0];
+    for (int c = 1; c < bm->nz; c++) {
+        if ((int) px[c] > v) {
+            v = (int) px[c];
+        }
+    }
+    return v;
+}
+
 /* whether row y of a bytemap has ink */
 
 static inline int bytemap_row_has_ink(const bytemap_data *bm, int y, unsigned char threshold_byte)
@@ -1309,6 +1322,12 @@ static int renderlib_heatmap(lua_State *L)
     int max_x_px = 1;
     int max_h    = opt_h > 0 ? opt_h : 1;
 
+    /* the first valid bytemap provides the baseline row and scale of the canvas */
+
+    int    out_oy_set = 0;
+    int    out_oy     = 0;
+    double out_scale  = 1.0;
+
     for (int i = 1; i <= n_items; i++) {
         lua_rawgeti(L, 1, i);
         if (lua_type(L, -1) == LUA_TTABLE) {
@@ -1325,6 +1344,11 @@ static int renderlib_heatmap(lua_State *L)
                 }
                 if (opt_h <= 0 && bm->ny > max_h) {
                     max_h = bm->ny;
+                }
+                if (! out_oy_set) {
+                    out_oy     = bm->oy;
+                    out_scale  = (bm->scale > 0.0 && isfinite(bm->scale)) ? bm->scale : 1.0;
+                    out_oy_set = 1;
                 }
             }
         }
@@ -1399,7 +1423,12 @@ static int renderlib_heatmap(lua_State *L)
         return 0;
     }
 
-    out->usage = bytemap_usage_unset;
+    /* the origin (placement x = 0) is at column shift_x of the canvas */
+
+    out->ox      = shift_x;
+    out->oy      = out_oy;
+    out->usage   = bytemap_usage_unset;
+    out->scale   = out_scale;
     double inv_r = 1.0 / fmax(radius, 0.001);
     for (size_t i = 0; i < n; i++) {
         double heat = exp(-px_dist[i] * inv_r);
@@ -1845,18 +1874,7 @@ static int renderlib_protrusion(lua_State *L)
         const unsigned char *row_ptr = bm->data + ((size_t) y * (size_t) nx * (size_t) nz);
 
         for (int x = 0; x < nx; x++) {
-            int v;
-            if (nz == 1) {
-                v = (int) row_ptr[x];
-            } else {
-                const unsigned char *px = row_ptr + ((size_t) x * (size_t) nz);
-                v = (int) px[0];
-                for (int c = 1; c < nz; c++) {
-                    if ((int) px[c] > v) {
-                        v = (int) px[c];
-                    }
-                }
-            }
+            int v = bytemap_pixel_byte(bm, row_ptr + (size_t) x * (size_t) nz);
             if (v >= threshold_byte) {
                 if (l_x < 0) {
                     l_x = x;
@@ -2066,18 +2084,7 @@ static int renderlib_expansion(lua_State *L)
         }
 
         for (int x = 0; x < nx; x++) {
-            int v;
-            if (nz == 1) {
-                v = (int) row_ptr[x];
-            } else {
-                const unsigned char *px = row_ptr + ((size_t) x * (size_t) nz);
-                v = (int) px[0];
-                for (int c = 1; c < nz; c++) {
-                    if ((int) px[c] > v) {
-                        v = (int) px[c];
-                    }
-                }
-            }
+            int v = bytemap_pixel_byte(bm, row_ptr + (size_t) x * (size_t) nz);
             if (v >= threshold_byte) {
                 if (in_band && r_x >= 0 && x - r_x - 1 > sliver && (row_gap == 0 || x - r_x - 1 < row_gap)) {
                     row_gap = x - r_x - 1;
@@ -2389,7 +2396,7 @@ static int renderlib_profile(lua_State *L)
         int first = -1;
         int last  = -1;
         for (int y = 0; y < ny; y++) {
-            if (bm->data[((size_t) y * (size_t) nx + (size_t) x) * (size_t) nz] >= threshold) {
+            if (bytemap_pixel_byte(bm, bm->data + ((size_t) y * (size_t) nx + (size_t) x) * (size_t) nz) >= threshold) {
                 if (first < 0) {
                     first = y;
                 }

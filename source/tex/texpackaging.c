@@ -1240,11 +1240,11 @@ scaled tex_char_protrusion(halfword p, int side, int mode, scaled factor)
     } else if (side == left_margin_kern_subtype) {
         scaled full = (mode & protrude_chars_full_left) ? tex_char_full_protrusion_from_glyph(p, protrusion_left_full_tag, protrusion_left_full_character_control_code) : 0;
         lmt_packaging_state.last_leftmost_char = p;
-        return full ? full : (mode & protrude_chars_left) ? tex_aux_scale_1000(tex_char_left_protrusion_from_glyph(p),factor) : 0;
+        return full ? full : (mode & protrude_chars_left) ? tex_aux_scale_1000(tex_char_left_protrusion_from_glyph(p), factor) : 0;
     } else {
         scaled full = (mode & protrude_chars_full_right) ? tex_char_full_protrusion_from_glyph(p, protrusion_right_full_tag, protrusion_right_full_character_control_code) : 0;
         lmt_packaging_state.last_rightmost_char = p;
-        return full ? full : (mode & protrude_chars_right) ? tex_aux_scale_1000(tex_char_right_protrusion_from_glyph(p),factor) : 0;
+        return full ? full : (mode & protrude_chars_right) ? tex_aux_scale_1000(tex_char_right_protrusion_from_glyph(p), factor) : 0;
     }
 }
 

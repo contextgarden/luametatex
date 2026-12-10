@@ -2351,6 +2351,12 @@ scaled tex_char_right_protrusion_from_glyph(halfword g)
 scaled tex_char_full_protrusion_from_glyph(halfword g, int tag, int control)
 {
     charinfo *ci = tex_aux_quality_char_info(glyph_font(g), glyph_character(g));
+ // printf("char %i, control %i, tag match %i, control match %i\n",
+ //     glyph_character(g),
+ //     get_glyph_control(g),
+ //     has_charinfo_tag(ci, tag),
+ //     has_character_control(get_glyph_control(g), control)
+ // );
     return ci && (has_charinfo_tag(ci, tag) || has_character_control(get_glyph_control(g), control)) ? tex_aux_glyph_x_scaled(g, ci->width + 2 * tex_aux_glyph_weight_done(g)) : 0;
 }
 

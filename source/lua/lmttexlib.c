@@ -3314,7 +3314,7 @@ static int texlib_getmath(lua_State *L)
 
 */
 
-// todo when no argument then default to font.currnt()
+// todo when no argument then default to font.current()
 
 static int texlib_getfontname(lua_State *L)
 {
