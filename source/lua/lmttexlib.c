@@ -2235,24 +2235,24 @@ static int texlib_setlccode(lua_State *L)
     if (top >= 2) {
         quarterword level;
         int slot = lmt_check_for_level(L, 1, &level, cur_level);
-        int ch1 = lmt_checkinteger(L, slot++);
-        if lmt_likely(character_in_range(ch1)) {
-            halfword ch2 = lmt_checkhalfword(L, slot++);
-            if lmt_likely(character_in_range(ch2)) {
-                tex_set_lc_code(ch1, ch2, level);
+        int character = lmt_checkinteger(L, slot++);
+        if lmt_likely(character_in_range(character)) {
+            halfword lowercase = lmt_checkhalfword(L, slot++);
+            if lmt_likely(character_in_range(lowercase)) {
+                tex_set_lc_code(character, lowercase, level);
                 if (slot <= top) {
-                    halfword ch3 = lmt_checkhalfword(L, slot);
-                    if lmt_likely(character_in_range(ch3)) {
-                        tex_set_uc_code(ch1, ch3, level);
+                    halfword uppercase = lmt_checkhalfword(L, slot);
+                    if lmt_likely(character_in_range(uppercase)) {
+                        tex_set_uc_code(character, uppercase, level);
                     } else {
-                        texlib_aux_show_character_error(L, ch3);
+                        texlib_aux_show_character_error(L, uppercase);
                     }
                 }
             } else {
-                texlib_aux_show_character_error(L, ch2);
+                texlib_aux_show_character_error(L, lowercase);
             }
         } else {
-            texlib_aux_show_character_error(L, ch1);
+            texlib_aux_show_character_error(L, character);
         }
     }
     return 0;
@@ -2264,24 +2264,24 @@ static int texlib_setuccode(lua_State *L)
     if (top >= 2) {
         quarterword level;
         int slot = lmt_check_for_level(L, 1, &level, cur_level);
-        int ch1 = lmt_checkinteger(L, slot++);
-        if lmt_likely(character_in_range(ch1)) {
-            halfword ch2 = lmt_checkhalfword(L, slot++);
-            if lmt_likely(character_in_range(ch2)) {
-                tex_set_uc_code(ch1, ch2, level);
+        int character = lmt_checkinteger(L, slot++);
+        if lmt_likely(character_in_range(character)) {
+            halfword uppercase = lmt_checkhalfword(L, slot++);
+            if lmt_likely(character_in_range(uppercase)) {
+                tex_set_uc_code(character, uppercase, level);
                 if (slot <= top) {
-                    halfword ch3 = lmt_checkhalfword(L, slot);
-                    if lmt_likely(character_in_range(ch3)) {
-                        tex_set_lc_code(ch1, ch3, level);
+                    halfword lowercase = lmt_checkhalfword(L, slot);
+                    if lmt_likely(character_in_range(lowercase)) {
+                        tex_set_lc_code(character, lowercase, level);
                     } else {
-                        texlib_aux_show_character_error(L, ch3);
+                        texlib_aux_show_character_error(L, lowercase);
                     }
                 }
             } else {
-                texlib_aux_show_character_error(L, ch2);
+                texlib_aux_show_character_error(L, uppercase);
             }
         } else {
-            texlib_aux_show_character_error(L, ch1);
+            texlib_aux_show_character_error(L, character);
         }
     }
     return 0;
@@ -4030,12 +4030,12 @@ static int texlib_round(lua_State *L)
 
 static int texlib_scale(lua_State *L)
 {
-    double delta = luaL_checknumber(L, 2);
+    double factor = luaL_checknumber(L, 2);
     switch (lua_type(L, 1)) {
         case LUA_TTABLE:
             {
                 /*tex
-                    We could preallocate the table or maybe scale in-place. The new table is at 
+                    We could preallocate the table or maybe scale in-place. The new table is at
                     index 3.
                 */
                 lua_newtable(L);
@@ -4045,7 +4045,7 @@ static int texlib_scale(lua_State *L)
                     lua_pushvalue(L, -2);
                     lua_insert(L, -2);
                     if (lua_type(L, -2) == LUA_TNUMBER) {
-                        double m = (double) lua_tonumber(L, -1) * delta;
+                        double m = (double) lua_tonumber(L, -1) * factor;
                         lua_pop(L, 1);
                      /* lua_pushinteger(L, lmt_roundedfloat(m)); */
                         lua_pushinteger(L, clippedround(m));
@@ -4055,8 +4055,8 @@ static int texlib_scale(lua_State *L)
             }
             break;
         case LUA_TNUMBER:
-         /* lua_pushinteger(L, lmt_roundedfloat((double) lua_tonumber(L, 1) * delta)); */
-            lua_pushinteger(L, clippedround((double) lua_tonumber(L, 1) * delta));
+         /* lua_pushinteger(L, lmt_roundedfloat((double) lua_tonumber(L, 1) * factor)); */
+            lua_pushinteger(L, clippedround((double) lua_tonumber(L, 1) * factor));
             break;
         default:
             lua_pushnil(L);
@@ -4906,9 +4906,9 @@ static int texlib_shipout(lua_State *L)
 
 static int texlib_badness(lua_State *L)
 {
-    scaled t = lmt_roundnumber(L, 1);
-    scaled s = lmt_roundnumber(L, 2);
-    lua_pushinteger(L, tex_badness(t, s));
+    scaled total = lmt_roundnumber(L, 1);
+    scaled used  = lmt_roundnumber(L, 2);
+    lua_pushinteger(L, tex_badness(total, used));
     return 1;
 }
 

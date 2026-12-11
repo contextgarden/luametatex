@@ -284,7 +284,7 @@ static int positlib_max(lua_State *L)
 static int positlib_pow(lua_State *L) 
 {
     posit a = positlib_get(L, 1);
-    posit b = positlib_get(L, 1);
+    posit b = positlib_get(L, 2);
     posit p = positlib_push(L);
     *p = double_to_posit(pow(posit_to_double(*a),posit_to_double(*b)));
     return 1;

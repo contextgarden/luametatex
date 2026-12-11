@@ -207,7 +207,7 @@ static int potracelib_getprocessfields(lua_State *L)
     lua_set_string_by_key(L, "threshold", "number");
     lua_set_string_by_key(L, "tolerance", "number");
     lua_set_string_by_key(L, "optimize",  "boolean");
-    lua_set_string_by_key(L, "value",     "characetr");
+    lua_set_string_by_key(L, "value",     "character");
     lua_set_string_by_key(L, "negate",    "boolean");
     lua_set_string_by_key(L, "policy",    "string");
     return 1;

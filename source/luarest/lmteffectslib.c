@@ -1809,7 +1809,7 @@ static int effectslib_octave_aux_set(lua_State *L, octave *o, int direct)
         o->w    = 0.0;
         o->zset = 0;
         o->wset = 0;
-        direct  = 0;
+        direct  = 9;
     } else { 
         o->z    = lua_tonumber(L, 10);
         o->w    = lua_tonumber(L, 11);
@@ -2091,7 +2091,7 @@ static void effectslib_octave_aux_get(octave *o)
         noise = o->minimum;
     }
     o->variant = variant;
-    o->noise = noise;
+    o->noise   = noise;
 }
 
 static inline octave * effectslib_octave_aux_valid(lua_State *L, int i)

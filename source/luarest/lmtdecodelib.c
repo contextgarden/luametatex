@@ -491,7 +491,7 @@ static int pnglib_palettemask(lua_State *L)
     size_t csize, tsize;
     const char *content     = luaL_checklstring(L, 1, &csize);
     const char *transparent = lua_gettop(L) > 3 ? luaL_checklstring(L, 4, &tsize) : NULL;
-    if (csize > 0 && tsize > 0 && tsize <= 256) {
+    if (csize > 0 && transparent && tsize > 0 && tsize <= 256) {
         int bytes = lmt_tointeger(L, 2);
         int paths = lmt_tointeger(L, 3);
         switch (bytes) {

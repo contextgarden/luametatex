@@ -1678,7 +1678,7 @@ static int pdfelib_document_access(lua_State *L)
             return pdfelib_getinfo(L);
         } else if (lua_key_eq(s, trailer) || lua_key_eq(s, Trailer)) {
          // return pdfelib_aux_pushdictionaryonly(L, ppdoc_trailer(p->document));
-            return pdfelib_getcatalog(L);
+            return pdfelib_gettrailer(L);
         } else if (lua_key_eq(s, pages) || lua_key_eq(s, Pages)) {
          // return pdfelib_aux_pushpages(L, p->document);
             return pdfelib_getpages(L);

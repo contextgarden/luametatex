@@ -1575,8 +1575,8 @@ static int filelib_isready(lua_State *L)
 
         // try opening for read/write and check for locking/busy errors
         int fd = open(filename, O_RDWR);
-        if (fd == -1) {
-            // if file exists and opened, check if we can acquire an advisory lock (ensures no one else is writing)
+        if (fd != -1) {
+            // if we can acquire an advisory lock, no one else is writing
             if (lockf(fd, F_TLOCK, 0) != -1) {
                 // unlock immediately
                 lockf(fd, F_ULOCK, 0);

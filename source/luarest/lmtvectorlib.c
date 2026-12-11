@@ -723,19 +723,17 @@ static int vectorlib_div(lua_State *L) {
         vector a = vectorlib_aux_get(L, 1);
         if (a) {
             double d = lua_tonumber(L, 2);
-            vector v = vectorlib_aux_push(L, a->rows, a->columns, a->stacking);
             if (d != 0) {
+                vector v = vectorlib_aux_push(L, a->rows, a->columns, a->stacking);
                 double inv_d = 1.0 / d;
                 for (int i = 0; i < a->size; i++) {
                     v->data[i] = a->data[i] * inv_d;
                 }
+                return 1;
             }
-        } else {
-            lua_pushnil(L);
         }
-    } else {
-        lua_pushnil(L);
     }
+    lua_pushnil(L);
     return 1;
 }
 
@@ -1157,10 +1155,10 @@ static int vectorlib_determinant(lua_State *L)
 static int vectorlib_issingular(lua_State *L)
 {
     double d = 0.0;
-    double epsilon = lmt_optdouble(L, 2, vector_epsilon);
+    double epsilon = lmt_optdouble(L, 2, vector_epsilon); /* calculation */
     if (vectorlib_aux_determinant(L, 0, &d, epsilon)) {
-        double e = lua_type(L, 2) == LUA_TNUMBER ? lua_tonumber(L, 2) : 0.001;
-        lua_pushboolean(L, d <= e || d >= -e);
+        double e = lmt_optdouble(L, 3, 0.001);
+        lua_pushboolean(L, fabs(d) <= e); /* criterium */
     } else {
         lua_pushnil(L);
     }
@@ -1704,8 +1702,8 @@ static int vectorlib_append(lua_State *L)
         double d = lua_tonumber(L, 2);
         int vertical = lua_toboolean(L, 3);
         if (vertical) {
-            int row = a->rows + 1;
-            vector v = vectorlib_aux_push(L, row, a->columns, a->stacking);
+            int row = a->rows * a->columns;
+            vector v = vectorlib_aux_push(L, a->rows + 1, a->columns, a->stacking);
             vectorlib_aux_copy_data(v, a);
             for (int c = 0; c < a->columns; c++) {
                 v->data[row + c] = d;
@@ -2460,11 +2458,13 @@ static int vectorlib_mesh_getdimensions(lua_State *L)
 {
     mesh m = vectorlib_mesh_aux_get(L, 1);
     if (m) {
-        lua_pushinteger(L, m->size);
+        lua_pushinteger(L, m->rows);
+        lua_pushinteger(L, m->columns);
+        lua_pushinteger(L, m->dimension);
+        return 3;
     } else {
-        lua_pushnil(L);
+        return 0;
     }
-    return 1;
 }
 
 /*

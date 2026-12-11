@@ -205,12 +205,14 @@ static int bitsetlib_bnot(lua_State *L)
         size_t  bytes = (b->max + 7) / 8;
         bitset *res   = lua_newuserdatauv(L, sizeof(bitset) + bytes, 0);
         if (res) {
+            unsigned char padmask = (b->max % 8) ? (unsigned char) ((1u << (b->max % 8)) - 1) : 0xFF;
             luaL_setmetatable(L, BITSET_METATABLE_INSTANCE);
             res->max        = b->max;
             res->zero_based = b->zero_based;
-            for (size_t i = 0; i < bytes; i++) {
+            for (size_t i = 0; i < bytes - 1; i++) {
                 res->set[i] = ~b->set[i];
-            }
+            }   
+            res->set[bytes-1] = ~b->set[bytes-1] & padmask;
             return 1;
         }
     }

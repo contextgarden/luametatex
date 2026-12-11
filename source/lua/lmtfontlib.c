@@ -984,7 +984,7 @@ static int fontlib_addquality(lua_State *L)
 static int fontlib_define(lua_State *L)
 {
     if (lua_type(L, 1) == LUA_TTABLE) {
-        int i = lmt_optinteger(L, 2, 0);
+        int i     = lmt_optinteger(L, 2, 0);
         int reset = i != 0;
         if lmt_likely(! i) {
             i = tex_new_font();
@@ -1011,17 +1011,17 @@ static int fontlib_define(lua_State *L)
 static int fontlib_id(lua_State *L)
 {
     if lmt_likely(lua_type(L, 1) == LUA_TSTRING) {
-        size_t l;
-        const char *s = lua_tolstring(L, 1, &l);
-        int cs = tex_string_locate_only(s, l);
-        int f = -1;
+        size_t      l;
+        const char *s  = lua_tolstring(L, 1, &l);
+        int         cs = tex_string_locate_only(s, l);
+        int         f  = -1;
         if lmt_unlikely(cs == undefined_control_sequence || cs == undefined_cs_cmd || eq_type(cs) != set_font_cmd) {
-            lua_pushliteral(L, "not a valid font csname");
+            return luaL_error(L, "expected a valid font csname string as argument");
         } else {
             f = eq_value(cs);
+            lua_pushinteger(L, f);
+            return 1;
         }
-        lua_pushinteger(L, f);
-        return 1;
     } else {
         return luaL_error(L, "expected font csname string as argument");
     }
@@ -1038,7 +1038,7 @@ static int fontlib_id(lua_State *L)
 static int fontlib_nextid(lua_State *L)
 {
     int keep = lua_toboolean(L, 1);
-    int id = tex_new_font();
+    int id   = tex_new_font();
     lua_pushinteger(L, id);
     if (! keep) {
         tex_delete_font(id);

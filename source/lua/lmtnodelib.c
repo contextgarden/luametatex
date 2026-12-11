@@ -12789,11 +12789,11 @@ static int nodelib_direct_samefontcheck(lua_State *L)
     int same = 0;
     if (n && node_type(n) == font_spec_node) {
         same = 
-            font_spec_identifier(n) == lua_tointeger(L, 1)
-         && font_spec_data      (n) == lua_tointeger(L, 2)
-         && font_spec_scale     (n) == lua_tointeger(L, 3)
-         && font_spec_x_scale   (n) == lua_tointeger(L, 4)
-         && font_spec_y_scale   (n) == lua_tointeger(L, 5);
+            font_spec_identifier(n) == lua_tointeger(L, 2)
+         && font_spec_data      (n) == lua_tointeger(L, 3)
+         && font_spec_scale     (n) == lua_tointeger(L, 4)
+         && font_spec_x_scale   (n) == lua_tointeger(L, 5)
+         && font_spec_y_scale   (n) == lua_tointeger(L, 6);
     }
     lua_pushboolean(L, same);
     return 1;

@@ -59,8 +59,8 @@ typedef void (*texio_printer_len) (const char *s, int len);
 static int texiolib_getselectorvalues(lua_State *L)
 {
     lua_createtable(L, 3, 0);
-    lua_push_key_at_index(L, logfile,              terminal_selector_code            );
-    lua_push_key_at_index(L, terminal,             logfile_selector_code             );
+    lua_push_key_at_index(L, logfile,              logfile_selector_code             );
+    lua_push_key_at_index(L, terminal,             terminal_selector_code            );
     lua_push_key_at_index(L, terminal_and_logfile, terminal_and_logfile_selector_code);
     return 1;
 }
