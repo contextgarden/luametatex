@@ -81,11 +81,11 @@ static int lz4lib_decompresssize(lua_State *L)
 {
     if (lz4lib_state.initialized) {
         size_t      sourcesize = 0;
-        size_t      targetsize = (size_t) luaL_checkinteger(L, 2);
+        lua_Integer targetsize = luaL_checkinteger(L, 2);
         const char *source     = luaL_checklstring(L, 1, &sourcesize);
         if (source && targetsize > 0) {
             luaL_Buffer buffer;
-            char *target = luaL_buffinitsize(L, &buffer, targetsize);
+            char *target = luaL_buffinitsize(L, &buffer, (size_t) targetsize);
             int result = lz4lib_state.LZ4_decompress_safe(source, target, (int) sourcesize, (int) targetsize);
             if (result > 0) {
                 luaL_pushresultsize(&buffer, result);
@@ -144,7 +144,15 @@ static int lz4lib_framedecompress(lua_State *L)
                     if (lz4lib_state.LZ4F_isError(ret)) {
                         failed = 1;
                         break;
-                    } else if (targetsize == 0) {
+                    } else if (ret == 0) {
+                        /* the frame is completely decoded */
+                        if (targetsize > 0) {
+                            luaL_addsize(&buffer, targetsize);
+                        }
+                        break;
+                    } else if (targetsize == 0 && consumed == 0) {
+                        /* no progress, so the frame is truncated */
+                        failed = 1;
                         break;
                     } else {
                         luaL_addsize(&buffer, targetsize);

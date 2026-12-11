@@ -634,9 +634,12 @@ static int zintlib_execute(lua_State * L)
                     lua_pushboolean(L, 0);
                     lua_pushstring(L, "invalid result symbol");
                 }
-            } else {
+            } else if (code < 0) {
                 lua_pushboolean(L, 0);
                 lua_pushstring(L, "invalid code");
+            } else {
+                lua_pushboolean(L, 0);
+                lua_pushstring(L, "invalid text");
             }
         } else {
             lua_pushboolean(L, 0);

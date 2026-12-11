@@ -182,7 +182,10 @@ static int lzmalib_decompress(lua_State *L)
                     size_t  produced = (size_t) strm.total_out;
                     strm.next_out    = (uint8_t *) target;
                     strm.avail_out   = targetsize;
-                    errorcode        = lzmalib_state.lzma_code(&strm, LZMA_RUN);
+                    /* with LZMA_CONCATENATED the decoder only reports LZMA_STREAM_END when
+                       told to finish, so we switch from LZMA_RUN to LZMA_FINISH once all
+                       input has been consumed */
+                    errorcode        = lzmalib_state.lzma_code(&strm, strm.avail_in > 0 ? LZMA_RUN : LZMA_FINISH);
                     produced         = strm.total_out - produced;
                     luaL_addsize(&buffer, produced);
                     if (errorcode == LZMA_STREAM_END) {

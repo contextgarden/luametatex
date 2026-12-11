@@ -23,7 +23,9 @@
 
 /*tex We start with some similar code as in |xcomplex.c|. */
 
-# define COMPLEX_METATABLE "complex number"
+/*tex The same metatable as the |xcomplex| library, so that its userdata are accepted. */
+
+# define COMPLEX_METATABLE COMPLEX_METATABLE_INSTANCE
 
 # if (_MSC_VER)
 

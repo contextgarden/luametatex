@@ -106,7 +106,7 @@ static int gslib_execute(lua_State * L)
         if (lua_type(L, 1) == LUA_TTABLE) {
             size_t n = lua_rawlen(L, 1);
             if (n > 0) {
-                const char** arguments = malloc((n + 2) * sizeof(char*));
+                const char** arguments = lmt_memory_malloc((n + 2) * sizeof(char*));
                 if (! arguments) {
                     return 0;
                 }
@@ -134,15 +134,17 @@ static int gslib_execute(lua_State * L)
                 }
                 arguments[m] = NULL;
                 /*tex
-                    Initialize local buffers & instance.
+                    Initialize local buffers & instance. Both buffers are initialized
+                    before the instance is created because the stdio callbacks can
+                    already be invoked while the session runs.
                 */
                 luaL_Buffer outbuf, errbuf;
+                luaL_buffinit(L, &outbuf);
+                luaL_buffinit(L, &errbuf);
                 gslib_callback_ctx ctx = { .outbuffer = &outbuf, .errbuffer = &errbuf };
                 void *instance = NULL;
                 int result = gslib_state.gsapi_new_instance(&instance, &ctx);
                 if (result >= 0) {
-                    luaL_buffinit(L, &outbuf);
-
                     gslib_state.gsapi_set_stdio(instance, NULL, &gslib_stdout, &gslib_stderr);
                     gslib_state.gsapi_set_arg_encoding(instance, GS_ARG_ENCODING_UTF8);
 
@@ -151,21 +153,20 @@ static int gslib_execute(lua_State * L)
                     /* ALWAYS exit GS session if init succeeded or attempted */
                     gslib_state.gsapi_exit(instance);
                     gslib_state.gsapi_delete_instance(instance);
-                    free((void *) arguments);
+                    lmt_memory_free((void *) arguments);
                     /*tex
                         Push results to Lua in sequential buffer order.
                     */
                     lua_pushboolean(L, result >= 0);
                     luaL_pushresult(&outbuf);
                     /*tex
-                        Initialize and build error buffer string separately to ensure stack isolation.
+                        Build the error buffer string separately to ensure stack isolation.
                     */
-                    luaL_buffinit(L, &errbuf);
                     luaL_pushresult(&errbuf);
                     return 3;
                 }
 
-                free((void *) arguments);
+                lmt_memory_free((void *) arguments);
             }
         }
     }

@@ -202,14 +202,21 @@ static void *mujs_alloc_func(void *actx, void *ptr, int size)
 
 static int mujslib_register_function(lua_State * L, int old_id)
 {
-    if (old_id > 0) {
-        luaL_unref(L, LUA_REGISTRYINDEX, old_id);
-    }
     if (lua_isfunction(L, -1)) {
+        int new_id;
         lua_pushvalue(L, -1);
-        return luaL_ref(L, LUA_REGISTRYINDEX);
+        new_id = luaL_ref(L, LUA_REGISTRYINDEX);
+        if (old_id > 0) {
+            luaL_unref(L, LUA_REGISTRYINDEX, old_id);
+        }
+        return new_id;
+    } else {
+        tex_normal_warning("mujs", "register callback: expecting a function, the previous one is cleared");
+        if (old_id > 0) {
+            luaL_unref(L, LUA_REGISTRYINDEX, old_id);
+        }
+        return 0;
     }
-    return 0;
 }
 
 static int mujslib_set_find_file (lua_State *L) { mujslib_state.find_file_id  = mujslib_register_function(L, mujslib_state.find_file_id);  return 0; }
@@ -336,7 +343,7 @@ static int mujslib_dofile(lua_State *L)
             }
         }
     } else {
-        tex_normal_warning("mujs", "missing callback: find file");
+        tex_normal_warning("mujs", "not initialized");
     }
     return 0;
 }
@@ -442,10 +449,19 @@ static void mujslib_file_seek(js_State *J)
             if (id && *id) {
                 lua_State *L   = lmt_lua_state.lua_instance;
                 int        top = lua_gettop(L);
-                int        n   = 2;
+                int        n   = 1;
                 lua_rawgeti(L, LUA_REGISTRYINDEX, mujslib_state.seek_file_id);
                 lua_pushinteger(L, *id);
-                lua_pushstring(L, mujslib_state.js_tostring(J, 1));
+                if (mujslib_state.js_isstring(J, 1)) {
+                    const char *whence = mujslib_state.js_tostring(J, 1);
+                    if (whence) {
+                        lua_pushstring(L, whence);
+                        n = 2;
+                    }
+                } else if (mujslib_state.js_isnumber(J, 1)) {
+                    lua_pushinteger(L, mujslib_state.js_tointeger(J, 1));
+                    n = 2;
+                }
                 if (mujslib_state.js_isnumber(J, 2)) {
                     lua_pushinteger(L, mujslib_state.js_tointeger(J, 2));
                     n = 3;

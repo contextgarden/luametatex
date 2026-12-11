@@ -185,17 +185,13 @@ static int sqlitelib_free(lua_State * L)
 
 static int sqlitelib_tostring(lua_State * L)
 {
-    if (sqlitelib_state.initialized) {
-        sqlitelib_data * data = luaL_checkudata(L, 1, SQLITELIB_METATABLE);
-        if (data != NULL) {
-            (void) lua_pushfstring(L, "<sqlitelib-instance %p>", data->db);
-        } else {
-            lua_pushnil(L);
-        }
-        return 1;
+    sqlitelib_data * data = luaL_checkudata(L, 1, SQLITELIB_METATABLE);
+    if (data != NULL) {
+        (void) lua_pushfstring(L, "<sqlitelib-instance %p>", data->db);
     } else {
-        return 0;
+        lua_pushliteral(L, "<sqlitelib-instance>");
     }
+    return 1;
 }
 
 static const struct luaL_Reg sqlitelib_metatable[] = {

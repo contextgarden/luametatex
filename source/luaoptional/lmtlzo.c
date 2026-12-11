@@ -39,14 +39,16 @@ static int lzolib_compress(lua_State *L)
         const char *source     = luaL_checklstring(L, 1, &sourcesize);
         if (source) {
             char        *wrkmem     = lmt_memory_malloc(lzo_size_of_mem);
-            size_t       targetsize = lzo_output_length(sourcesize) + 100;
-            luaL_Buffer  buffer;
-            char        *target     = luaL_buffinitsize(L, &buffer, targetsize);
-            int          result     = lzolib_state.lzo1x_1_compress(source, sourcesize, target, &targetsize, wrkmem);
-            lmt_memory_free(wrkmem);
-            if (result == LZO_E_OK) {
-                luaL_pushresultsize(&buffer, targetsize);
-                return 1;
+            if (wrkmem) {
+                size_t       targetsize = lzo_output_length(sourcesize) + 100;
+                luaL_Buffer  buffer;
+                char        *target     = luaL_buffinitsize(L, &buffer, targetsize);
+                int          result     = lzolib_state.lzo1x_1_compress(source, sourcesize, target, &targetsize, wrkmem);
+                lmt_memory_free(wrkmem);
+                if (result == LZO_E_OK) {
+                    luaL_pushresultsize(&buffer, targetsize);
+                    return 1;
+                }
             }
         }
     }
@@ -59,8 +61,9 @@ static int lzolib_decompresssize(lua_State *L)
     if (lzolib_state.initialized) {
         size_t      sourcesize = 0;
         const char *source     = luaL_checklstring(L, 1, &sourcesize);
-        size_t      targetsize = (size_t) luaL_checkinteger(L, 2);
-        if (source && targetsize > 0) {
+        lua_Integer wanted = luaL_checkinteger(L, 2);
+        if (source && wanted > 0) {
+            size_t       targetsize = (size_t) wanted;
             luaL_Buffer  buffer;
             char        *target = luaL_buffinitsize(L, &buffer, targetsize);
             int         result  = lzolib_state.lzo1x_decompress_safe(source, sourcesize, target, &targetsize, NULL);

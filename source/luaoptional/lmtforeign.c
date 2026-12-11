@@ -318,9 +318,9 @@ typedef enum foreign_pointer_types {
 } foreign_pointer_types;
 
 typedef struct foreign_pointer {
-    void *ptr;
-    int   state;
-    int   padding;
+    void   *ptr;
+    int     state;
+    size_t  size;
 } foreign_pointer;
 
 /*tex
@@ -905,6 +905,7 @@ static int foreignlib_function_call(lua_State *L)
                     lua_setmetatable(L, -2);
                     pointer->ptr   = ptr;
                     pointer->state = foreign_pointer_state_regular;
+                    pointer->size  = 0;
                 } else {
                     lua_pushnil(L);
                 }
@@ -948,7 +949,7 @@ static int foreignlib_library_gc(lua_State *L)
 {
     foreign_library *library = foreignlib_library_check(L, 1);
     if (library->library) {
-        lmt_library_open_indeed(library->library);
+        lmt_library_close_indeed(library->library);
         lmt_memory_free(library->name);
     }
     return 0;
@@ -969,7 +970,11 @@ static int foreignlib_newbuffer(lua_State *L)
     foreign_pointer *pointer = (foreign_pointer *) lua_newuserdatauv(L, sizeof(foreign_pointer), 0);
     luaL_getmetatable(L, FOREIGN_METATABLE_POINTER);
     lua_setmetatable(L, -2);
-    pointer->ptr   = lmt_memory_malloc(size);
+    pointer->ptr   = size > 0 ? lmt_memory_malloc(size) : NULL;
+    if (size > 0 && ! pointer->ptr) {
+        return luaL_error(L, "foreign: unable to allocate buffer memory");
+    }
+    pointer->size  = size;
     pointer->state = foreign_pointer_state_buffer;
     return 1;
 }
@@ -979,6 +984,9 @@ static int foreignlib_getbuffer(lua_State *L)
     foreign_pointer *pointer = foreignlib_pointer_check(L, 1);
     if (pointer && pointer->state == foreign_pointer_state_buffer && pointer->ptr) {
         size_t size = lmt_tosizet(L, 2);
+        if (size > pointer->size) {
+            size = pointer->size;
+        }
         if (size > 0) {
             lua_pushlstring(L, pointer->ptr, size);
         } else {

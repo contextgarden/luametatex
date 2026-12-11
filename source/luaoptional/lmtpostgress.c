@@ -278,17 +278,13 @@ static int postgresslib_free(lua_State * L)
 
 static int postgresslib_tostring(lua_State * L)
 {
-    if (postgresslib_state.initialized) {
-        postgresslib_data *data = luaL_checkudata(L, 1, POSTGRESSLIB_METATABLE);
-        if (data != NULL) {
-            (void) lua_pushfstring(L, "<postgresslib-instance %p>", data);
-        } else {
-            lua_pushnil(L);
-        }
-        return 1;
+    postgresslib_data *data = luaL_checkudata(L, 1, POSTGRESSLIB_METATABLE);
+    if (data != NULL) {
+        (void) lua_pushfstring(L, "<postgresslib-instance %p>", data->db);
     } else {
-        return 0;
+        lua_pushliteral(L, "<postgresslib-instance>");
     }
+    return 1;
 }
 
 static const struct luaL_Reg postgresslib_metatable[] = {

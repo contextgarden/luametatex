@@ -219,7 +219,7 @@ static int mysqllib_execute(lua_State * L)
             const char *query = lua_tolstring(L, 2, &length);
             int has_callback = (lua_type(L, 3) == LUA_TFUNCTION);
             if (query != NULL) {
-                int error = mysqllib_state.mysql_real_query(data->db, query, (int) length);
+                int error = mysqllib_state.mysql_real_query(data->db, query, (unsigned long) length);
                 if (! error) {
                     mysql_result * result = mysqllib_state.mysql_store_result(data->db);
                     if (result != NULL) {
@@ -259,6 +259,10 @@ static int mysqllib_execute(lua_State * L)
                             }
                         }
                         mysqllib_state.mysql_free_result(result);
+                    } else if (mysqllib_state.mysql_field_count(data->db) > 0) {
+                        /* the statement should have returned a result set, so storing it failed */
+                        lua_pushboolean(L, 0);
+                        return 1;
                     }
                     lua_pushboolean(L, 1);
                     return 1;
@@ -291,17 +295,13 @@ static int mysqllib_free(lua_State * L)
 
 static int mysqllib_tostring(lua_State * L)
 {
-    if (mysqllib_state.initialized) {
-        mysqllib_data * data = luaL_checkudata(L, 1, MYSQLLIB_METATABLE);
-        if (data != NULL) {
-            (void) lua_pushfstring(L, "<mysqllib-instance %p>", data->db);
-        } else {
-            lua_pushnil(L);
-        }
-        return 1;
+    mysqllib_data * data = luaL_checkudata(L, 1, MYSQLLIB_METATABLE);
+    if (data != NULL) {
+        (void) lua_pushfstring(L, "<mysqllib-instance %p>", data->db);
     } else {
-        return 0;
+        lua_pushliteral(L, "<mysqllib-instance>");
     }
+    return 1;
 }
 
 static const struct luaL_Reg mysqllib_metatable[] = {

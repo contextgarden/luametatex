@@ -115,6 +115,18 @@ static int imlib_execute(lua_State * L)
                     nofoptions = luaL_len(L, -1);
                 }
                 arguments = lmt_memory_malloc((size_t)(nofoptions + 4) * sizeof(char *));
+                if (! arguments) {
+                    /*tex Clean up the already acquired ImageMagick handles. */
+                    if (info && imlib_state.im_DestroyImageInfo) {
+                        imlib_state.im_DestroyImageInfo(info);
+                    }
+                    if (exep && imlib_state.im_DestroyExceptionInfo) {
+                        imlib_state.im_DestroyExceptionInfo(exep);
+                    }
+                    lua_pushboolean(L, 0);
+                    lua_pushliteral(L, "memory error");
+                    return 2;
+                }
                 arguments[nofarguments++] = "convert";
                 arguments[nofarguments++] = inpname;
                 if (has_options) {
@@ -156,6 +168,10 @@ static int imlib_execute(lua_State * L)
                 lua_settop(L, 1);
                 lua_pushboolean(L, 1);
                 return 1;
+            } else {
+                lua_pushboolean(L, 0);
+                lua_pushliteral(L, "missing inputfile or outputfile");
+                return 2;
             }
         } else {
             lua_pushboolean(L, 0);

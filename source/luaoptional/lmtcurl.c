@@ -375,7 +375,7 @@ static int curllib_initialize(lua_State * L)
     return 1;
 }
 
-/* fetch(url, { options }) | fetch({ options }) */
+/* fetch({ options }) */
 
 /* we don't need threads so we can just use the local init */
 
@@ -439,9 +439,11 @@ static int curllib_fetch(lua_State * L)
                                             slist = curllib_state.curl_slist_append(slist, lua_tostring(L, -1));
                                         }
                                         if (slist) {
-                                            curllib_state.curl_easy_setopt(curl, curl_object_base + o, slist);
                                             if (num_slists < 16) {
                                                 slists[num_slists++] = slist;
+                                                curllib_state.curl_easy_setopt(curl, curl_object_base + o, slist);
+                                            } else {
+                                                curllib_state.curl_slist_free_all(slist);
                                             }
                                         }
                                     }
@@ -484,7 +486,7 @@ static int curllib_fetch(lua_State * L)
 
 static int curllib_escape(lua_State * L)
 {
-    if (curllib_state.initialized) {
+    if (curllib_state.initialized && lua_type(L, 1) == LUA_TSTRING) {
         curl_instance *curl = curllib_state.curl_easy_init();
         if (curl) {
             size_t      length = 0;
@@ -506,7 +508,7 @@ static int curllib_escape(lua_State * L)
 
 static int curllib_unescape(lua_State * L)
 {
-    if (curllib_state.initialized) {
+    if (curllib_state.initialized && lua_type(L, 1) == LUA_TSTRING) {
         curl_instance *curl = curllib_state.curl_easy_init();
         if (curl) {
             size_t      length = 0;

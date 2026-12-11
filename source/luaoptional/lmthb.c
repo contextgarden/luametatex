@@ -495,44 +495,6 @@ static int hblib_load_font(lua_State * L)
 
 /* <table> = shapestring(instance, script, language, direction, { shapers }, { features }, text, reverse) */
 
-static int hblib_utf8len(const char *text, size_t size)
-{
-    size_t ind = 0;
-    int num = 0;
-    while (ind < size) {
-        unsigned char i = (unsigned char) *(text + ind);
-        if (i < 0x80) {
-            ind += 1;
-        } else if (i >= 0xF0) {
-            ind += 4;
-        } else if (i >= 0xE0) {
-            ind += 3;
-        } else if (i >= 0xC0) {
-            ind += 2;
-        } else {
-            ind += 1;
-        }
-        num += 1;
-    }
-    return num;
-}
-
-static int hblib_utf32len(const char *text, size_t size)
-{
-    size_t ind = 0;
-    int num = 0;
-    while (ind + 4 <= size) {
-        unsigned char i = (unsigned char) *(text + ind);
-        if (i) {
-            ind += 4;
-        } else {
-            break;
-        }
-        num += 1;
-    }
-    return num;
-}
-
 /*tex
 
     Maybe with |utfbits == 0| take a table with code points, but then we might also need cluster
@@ -612,8 +574,9 @@ static int hblib_shape_string(lua_State * L)
                         if (lua_isstring(L, -1)) {
                             size_t l = 0;
                             const char *s = lua_tolstring(L, -1, &l);
-                            hblib_state.hb_feature_from_string(s, (int) l, &features[noffeatures]);
-                            noffeatures += 1;
+                            if (hblib_state.hb_feature_from_string(s, (int) l, &features[noffeatures])) {
+                                noffeatures += 1;
+                            }
                         }
                         lua_pop(L, 1);
                     }
@@ -626,9 +589,12 @@ static int hblib_shape_string(lua_State * L)
                 be more handy if we could pass an array of integers (maybe we can).
             */
             if (utfbits == 32) {
-                hblib_state.hb_buffer_add_utf32(buffer, text, (int) noftext, 0, (int) hblib_utf32len(text, noftext));
+                /* text_length and item_length are in uint32 units, not bytes. */
+                int nofchars = (int) (noftext / 4);
+                hblib_state.hb_buffer_add_utf32(buffer, text, nofchars, 0, nofchars);
             } else { /* 8 */
-                hblib_state.hb_buffer_add_utf8(buffer, text, (int) noftext, 0, (int) hblib_utf8len(text, noftext));
+                /* text_length and item_length are in bytes. */
+                hblib_state.hb_buffer_add_utf8(buffer, text, (int) noftext, 0, (int) noftext);
             }
 
             hblib_state.hb_buffer_set_language(buffer, hblib_state.hb_language_from_string(language, (int) noflanguage));

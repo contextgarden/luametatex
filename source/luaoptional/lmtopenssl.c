@@ -421,7 +421,8 @@ static int openssllib_verify(lua_State * L)
             if (okay > 0) {
                 lua_pushboolean(L, okay);
                 return 1;
-            } else {
+            } else if (! message) {
+                /*tex Only blame the signature when no earlier step already failed. */
                 message = m_invalid_signature;
             }
         }
