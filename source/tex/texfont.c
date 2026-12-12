@@ -615,7 +615,7 @@ int tex_get_math_char(halfword f, int c, int size, scaled *scale, scaled *xscale
 {
     if (! tex_is_valid_font(f)) {
         if (scale) {
-            *scale = scaling_factor;
+            *scale  = scaling_factor;
             *xscale = scaling_factor;
             *yscale = scaling_factor;
             *weight = 0;
@@ -661,7 +661,7 @@ int tex_get_math_char(halfword f, int c, int size, scaled *scale, scaled *xscale
         }
     }
     if (scale) {
-        *scale = tex_get_math_font_scale(f, size);
+        *scale  = tex_get_math_font_scale(f, size);
         *xscale = tex_get_math_font_x_scale(f, size);
         *yscale = tex_get_math_font_y_scale(f, size);
         *weight = tex_get_math_font_weight(f, size);
@@ -2279,6 +2279,11 @@ scaled tex_char_inner_y_offset_from_font(halfword f, halfword c)
 }
 
 /* Nodes */
+
+scaled tex_char_xmove_from_glyph(halfword g)
+{
+    return tex_aux_glyph_x_scaled(g, tex_aux_glyph_weight_done(g));
+}
 
 scaled tex_char_width_from_glyph(halfword g)
 {

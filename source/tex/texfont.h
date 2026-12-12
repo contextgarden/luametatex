@@ -652,6 +652,7 @@ extern extinfo  *tex_char_extensible_recipe_from_last   (halfword f, halfword c)
 extern halfword  tex_char_unchecked_top_anchor_from_font    (halfword f, halfword c);
 extern halfword  tex_char_unchecked_bottom_anchor_from_font (halfword f, halfword c);
 
+extern scaled    tex_char_xmove_from_glyph              (halfword g); /* x/y scaled */
 extern scaled    tex_char_width_from_glyph              (halfword g); /* x/y scaled */
 extern scaled    tex_char_height_from_glyph             (halfword g); /* x/y scaled */
 extern scaled    tex_char_depth_from_glyph              (halfword g); /* x/y scaled */

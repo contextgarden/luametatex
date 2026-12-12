@@ -2032,7 +2032,8 @@ static int nodelib_direct_getoffsets(lua_State *L)
                 lua_pushinteger(L, glyph_left(n));
                 lua_pushinteger(L, glyph_right(n));
                 lua_pushinteger(L, glyph_raise(n));
-                return 5;
+                lua_pushinteger(L, tex_char_xmove_from_glyph(n));
+                return 6;
             case hlist_node:
             case vlist_node:
                 lua_pushinteger(L, box_x_offset(n));
@@ -2307,11 +2308,11 @@ static int nodelib_direct_setscale(lua_State *L)
                     if (! glyph_scale(n)) {
                         glyph_scale(n) = scaling_factor;
                     }
-glyph_design(n) = glyph_design_unset;
-tex_optimize_design_size(n);
-if (glyph_design(n) == glyph_design_set) { 
-    glyph_design(n) = glyph_design_overload;
-}
+                    glyph_design(n) = glyph_design_unset;
+                    tex_optimize_design_size(n);
+                    if (glyph_design(n) == glyph_design_set) { 
+                        glyph_design(n) = glyph_design_overload;
+                    }
                 }
                 break;
             case style_node:
@@ -2360,11 +2361,11 @@ static int nodelib_direct_setscales(lua_State *L)
             if (! glyph_scale(n)) {
                 glyph_scale(n) = scaling_factor;
             }
-glyph_design(n) = glyph_design_unset;
-tex_optimize_design_size(n);
-if (glyph_design(n) == glyph_design_set) { 
-    glyph_design(n) = glyph_design_overload;
-}
+            glyph_design(n) = glyph_design_unset;
+            tex_optimize_design_size(n);
+            if (glyph_design(n) == glyph_design_set) { 
+                glyph_design(n) = glyph_design_overload;
+            }
         }
         if (lua_type(L, 3) == LUA_TNUMBER) {
             glyph_x_scale(n) = (halfword) lmt_roundnumber(L, 3);
