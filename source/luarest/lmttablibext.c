@@ -73,15 +73,13 @@ inline static double *tablib_collect(lua_State *L, size_t *len)
         luaL_error(L, "median: out of memory");
     }
     for (size_t i = 1; i <= n; i++) {
-        lua_rawgeti(L, 1, (lua_Integer) i);
-        int    isnum = 0;
-        double v     = lua_tonumberx(L, -1, &isnum);
-        lua_pop(L, 1);
-        if (! isnum) {
+        if (lua_rawgeti(L, 1, (lua_Integer) i) != LUA_TNUMBER) {
+            lua_pop(L, 1);
             lmt_memory_free(a);
             luaL_error(L, "median: non-numeric value at index %d", (int) i);
         }
-        a[i - 1] = v;
+        a[i - 1] = lua_tonumber(L, -1);
+        lua_pop(L, 1);
     }
     *len = n;
     return a;
@@ -150,9 +148,9 @@ static int tablib_median(lua_State *L)
 
 /*tex
 
-    The p-quantile with linear interpolation between adjacent ranks (the same convention as numpy's
-    default): median(t) equals quantile(t, 0.5) up to a possible difference in the last unit in the 
-    last place due to rounding.
+    The p-quantile with linear interpolation between adjacent ranks (the same
+    convention as numpy's default): median(t) equals quantile(t, 0.5) up to a
+    possible difference in the last unit in the last place due to rounding.
 
 */
 
@@ -188,8 +186,8 @@ static int tablib_quantile(lua_State *L)
 
 /*tex
 
-    Mean and minmax stream over the table in one pass, so they don't need the temporary array that
-    median and quantile use.
+    Mean and minmax stream over the table in one pass, so they don't need the
+    temporary array that median and quantile use.
 
 */
 
@@ -201,14 +199,12 @@ static int tablib_mean(lua_State *L)
     }
     double sum = 0;
     for (size_t i = 1; i <= n; i++) {
-        lua_rawgeti(L, 1, (lua_Integer) i);
-        int    isnum = 0;
-        double v     = lua_tonumberx(L, -1, &isnum);
-        lua_pop(L, 1);
-        if (! isnum) {
+        if (lua_rawgeti(L, 1, (lua_Integer) i) != LUA_TNUMBER) {
+            lua_pop(L, 1);
             luaL_error(L, "mean: non-numeric value at index %d", (int) i);
         }
-        sum += v;
+        sum += lua_tonumber(L, -1);
+        lua_pop(L, 1);
     }
     lua_pushnumber(L, sum / (double) n);
     return 1;
@@ -223,13 +219,12 @@ static int tablib_minmax(lua_State *L)
     double mn = 0;
     double mx = 0;
     for (size_t i = 1; i <= n; i++) {
-        lua_rawgeti(L, 1, (lua_Integer) i);
-        int    isnum = 0;
-        double v     = lua_tonumberx(L, -1, &isnum);
-        lua_pop(L, 1);
-        if (! isnum) {
+        if (lua_rawgeti(L, 1, (lua_Integer) i) != LUA_TNUMBER) {
+            lua_pop(L, 1);
             luaL_error(L, "minmax: non-numeric value at index %d", (int) i);
         }
+        double v = lua_tonumber(L, -1);
+        lua_pop(L, 1);
         if (i == 1 || v < mn) { mn = v; }
         if (i == 1 || v > mx) { mx = v; }
     }

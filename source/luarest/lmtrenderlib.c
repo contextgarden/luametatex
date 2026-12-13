@@ -184,6 +184,7 @@ typedef struct glyph_render_options {
     int    flip_y;
     int    use_width;
     int    invert;
+    int    ael;         /* experiment: active edge list rasterizer instead of the full rescan */
     double xoff;
     double yoff;
     double max_depth;   /* strut depth  (>= 0, in font units; 0 = none) */
@@ -210,6 +211,7 @@ typedef struct glyph_scratch {
     int        *cov_row;
     glyph_hit  *hits;
     size_t      cap_hits;
+    int         grid_pow2; /* set by the rasterizers: grid is a power of two */
 } glyph_scratch;
 
 static inline void glyph_to_pixel(
@@ -325,6 +327,7 @@ static int read_glyph_options(lua_State *L, int idx, glyph_render_options *optio
     options->flip_y        = 1;
     options->use_width     = 1;
     options->invert        = 0;
+    options->ael           = 0;
     options->xoff          = 0.0;
     options->yoff          = 0.0;
     options->max_depth     = 0.0;
@@ -381,6 +384,12 @@ static int read_glyph_options(lua_State *L, int idx, glyph_render_options *optio
         options->invert = lua_toboolean(L, -1);
  // } else if (lua_type(L, -1) == LUA_TNUMBER) { 
  //     options->invert = lmt_tointeger(L, -1) != 0;
+    }
+    lua_pop(L, 1);
+
+    lua_getfield(L, idx, "ael");
+    if (lua_type(L, -1) == LUA_TBOOLEAN) {
+        options->ael = lua_toboolean(L, -1);
     }
     lua_pop(L, 1);
 
@@ -669,20 +678,52 @@ static int glyph_add_subrow_coverage(
                 if (x_min < 0) { 
                     x_min = 0;
                 }
-                if (x_max >= width) { 
+                if (x_max >= width) {
                     x_max = width - 1;
                 }
-                for (int x = x_min; x <= x_max; x++) {
-                    int c = 0;
-                    for (int r = 0; r < grid; r++) {
-                        double sx = (double) x + s->sub_offsets[r];
-                        if (x0 <= sx && sx < x1) {
-                            c++;
+                /* for a power-of-two grid the subpixel offsets are exact, so the
+                   sample count over [x0,x1) is a closed-form integer expression
+                   (see the AEL section for the derivation); other grids keep the
+                   per-sample loop */
+                double k0 = 0.0;
+                double k1 = 0.0;
+                if (s->grid_pow2) {
+                    k0 = ceil(grid * x0 - 0.5);
+                    k1 = ceil(grid * x1 - 0.5);
+                }
+                if (s->grid_pow2) {
+                    for (int x = x_min; x <= x_max; x++) {
+                        double lo = k0 - grid * x;
+                        double hi = k1 - grid * x;
+                        if (lo < 0.0) {
+                            lo = 0.0;
+                        } else if (lo > (double) grid) {
+                            lo = (double) grid;
+                        }
+                        if (hi < 0.0) {
+                            hi = 0.0;
+                        } else if (hi > (double) grid) {
+                            hi = (double) grid;
+                        }
+                        int c = (int) (hi - lo);
+                        if (c > 0) {
+                            int next_val = s->cov_row[x] + c;
+                            s->cov_row[x] = (next_val > max_cov) ? max_cov : next_val;
                         }
                     }
-                    if (c > 0) {
-                        int next_val = s->cov_row[x] + c;
-                        s->cov_row[x] = (next_val > max_cov) ? max_cov : next_val;
+                } else {
+                    for (int x = x_min; x <= x_max; x++) {
+                        int c = 0;
+                        for (int r = 0; r < grid; r++) {
+                            double sx = (double) x + s->sub_offsets[r];
+                            if (x0 <= sx && sx < x1) {
+                                c++;
+                            }
+                        }
+                        if (c > 0) {
+                            int next_val = s->cov_row[x] + c;
+                            s->cov_row[x] = (next_val > max_cov) ? max_cov : next_val;
+                        }
                     }
                 }
             }
@@ -710,6 +751,8 @@ static int glyph_rasterize_to_bytemap(
         return 0;
     }
 
+    s->grid_pow2 = (grid & (grid - 1)) == 0;
+
     for (int y = 0; y < height; y++) {
         memset(s->cov_row, 0, (size_t) width * sizeof(int));
         for (int r = 0; r < grid; r++) {
@@ -735,8 +778,243 @@ static int glyph_rasterize_to_bytemap(
     return 1;
 }
 
-/* 
+/*
+    ==================================================================================
+    EXPERIMENT: alternative rasterizer based on an active edge list (AEL)
+    ==================================================================================
 
+    Enabled with \type {ael = true} in the glyph options; the default stays the
+    full rescan in \type {glyph_rasterize_to_bytemap} above so that both can be
+    run and compared.
+
+    Where the default rescans the whole edge list for every subrow of every
+    pixel row (O(height * grid * edges)) and qsorts the hits from scratch, this
+    variant keeps an active edge list per pixel row:
+
+    - edges are bucketed once by the first pixel row they can cross;
+    - at the start of a row the bucket is appended to the active list and edges
+      that ended above the row are dropped (compaction in place, so the active
+      list stays in edge order);
+    - each subrow then only iterates the active list, and the x hits therefore
+      enter the sort in the same relative order as in the default version.
+
+    The per-subrow crossing test, hit interpolation, qsort, winding walk and
+    coverage accumulation below are copied verbatim from the default version,
+    so the bytemap output is bit-for-bit identical; only the amount of work per
+    subrow differs. Worth trying for large targets and complex outlines.
+
+    Shared with the default version: for a power-of-two grid the subpixel
+    offsets (g + 0.5)/grid are exact doubles, so with \tex {K = ceil(grid*x - 0.5)}
+    the number of samples in [x0, x1) falling in pixel x is a closed form:
+    clamp(ceil(grid*x1 - 0.5) - grid*x, 0, grid) -
+    clamp(ceil(grid*x0 - 0.5) - grid*x, 0, grid). This replaces the per-sample
+    inner loop (see the span coverage code in both rasterizers); grids that are
+    no power of two keep the loop, as their offsets do not round exactly.
+    ==================================================================================
+*/
+
+static int glyph_rasterize_to_bytemap_ael(
+    bytemap_data  *bm,
+    glyph_scratch *s,
+    int            grid,
+    int            invert
+)
+{
+    int width   = bm->nx;
+    int height  = bm->ny;
+    int max_cov = grid * grid;
+
+    unsigned char bg = invert ? 0 : 255;
+    memset(bm->data, bg, (size_t) width * (size_t) height);
+
+    s->cov_row = lmt_memory_malloc((size_t) width * sizeof(int));
+    if (! s->cov_row) {
+        return 0;
+    }
+
+    s->grid_pow2 = (grid & (grid - 1)) == 0;
+
+    /* bucket the edges by the first pixel row they can cross (clamped) */
+
+    size_t n_edges = s->n_edges;
+    int   *boffs  = lmt_memory_malloc(((size_t) height + 2) * sizeof(int));
+    int   *fill   = lmt_memory_malloc(((size_t) height + 1) * sizeof(int));
+    int   *bindx  = n_edges ? lmt_memory_malloc(n_edges * sizeof(int)) : NULL;
+    int   *active = n_edges ? lmt_memory_malloc(n_edges * sizeof(int)) : NULL;
+    if (! boffs || ! fill || (n_edges && (! bindx || ! active))) {
+        if (boffs)  { lmt_memory_free(boffs);  }
+        if (fill)   { lmt_memory_free(fill);   }
+        if (bindx)  { lmt_memory_free(bindx);  }
+        if (active) { lmt_memory_free(active); }
+        return 0;
+    }
+
+    memset(boffs, 0, ((size_t) height + 2) * sizeof(int));
+    for (size_t i = 0; i < n_edges; i++) {
+        const glyph_edge *e = &s->edges[i];
+        double ymin = e->y0 < e->y1 ? e->y0 : e->y1;
+        int    row  = (int) floor(ymin);
+        if (row < 0) {
+            row = 0;
+        } else if (row >= height) {
+            continue; /* starts below the bitmap, never crossed */
+        }
+        boffs[row + 1]++;
+    }
+    for (int y = 0; y < height; y++) {
+        boffs[y + 1] += boffs[y];
+    }
+    for (int y = 0; y < height; y++) {
+        fill[y] = boffs[y];
+    }
+    for (size_t i = 0; i < n_edges; i++) {
+        const glyph_edge *e = &s->edges[i];
+        double ymin = e->y0 < e->y1 ? e->y0 : e->y1;
+        int    row  = (int) floor(ymin);
+        if (row < 0) {
+            row = 0;
+        } else if (row >= height) {
+            continue;
+        }
+        bindx[fill[row]++] = (int) i;
+    }
+
+    size_t n_active = 0;
+
+    for (int y = 0; y < height; y++) {
+
+        /* drop edges that ended at or above this row, then admit the bucket */
+
+        size_t keep = 0;
+        for (size_t a = 0; a < n_active; a++) {
+            const glyph_edge *e = &s->edges[active[a]];
+            double ymax = e->y0 > e->y1 ? e->y0 : e->y1;
+            if (ymax > (double) y) {
+                active[keep++] = active[a];
+            }
+        }
+        n_active = keep;
+        for (int b = boffs[y]; b < boffs[y + 1]; b++) {
+            active[n_active++] = bindx[b];
+        }
+
+        memset(s->cov_row, 0, (size_t) width * sizeof(int));
+
+        for (int r = 0; r < grid; r++) {
+            double sy = (double) y + s->sub_offsets[r];
+            size_t n_hits = 0;
+            for (size_t a = 0; a < n_active; a++) {
+                const glyph_edge *e = &s->edges[active[a]];
+                double y0 = e->y0;
+                double y1 = e->y1;
+                if ((y0 <= sy && sy < y1) || (y1 <= sy && sy < y0)) {
+                    if (n_hits == s->cap_hits) {
+                        size_t     next_cap = s->cap_hits ? s->cap_hits * 2 : 64;
+                        glyph_hit *grown    = lmt_memory_realloc(s->hits, next_cap * sizeof(glyph_hit));
+                        if (! grown) {
+                            lmt_memory_free(boffs);
+                            lmt_memory_free(fill);
+                            lmt_memory_free(bindx);
+                            lmt_memory_free(active);
+                            return 0;
+                        }
+                        s->hits     = grown;
+                        s->cap_hits = next_cap;
+                    }
+                    double t     = (sy - y0) / (y1 - y0);
+                    double x_hit = e->x0 + t * (e->x1 - e->x0);
+                    s->hits[n_hits++] = (glyph_hit) {
+                        .x   = x_hit,
+                        .dir = e->dir,
+                    };
+                }
+            }
+            if (n_hits > 1) {
+                qsort(s->hits, n_hits, sizeof(glyph_hit), glyph_hit_cmp_x);
+                int winding = 0;
+                for (size_t i = 0; i + 1 < n_hits; i++) {
+                    winding += s->hits[i].dir;
+                    if (winding != 0) {
+                        double x0    = s->hits[i].x;
+                        double x1    = s->hits[i + 1].x;
+                        int    x_min = (int) floor(x0);
+                        int    x_max = (int) floor(x1);
+                        if (x_min < 0) {
+                            x_min = 0;
+                        }
+                        if (x_max >= width) {
+                            x_max = width - 1;
+                        }
+                        /* same closed-form sample count as the default rasterizer */
+                        double k0 = 0.0;
+                        double k1 = 0.0;
+                        if (s->grid_pow2) {
+                            k0 = ceil(grid * x0 - 0.5);
+                            k1 = ceil(grid * x1 - 0.5);
+                        }
+                        if (s->grid_pow2) {
+                            for (int x = x_min; x <= x_max; x++) {
+                                double lo = k0 - grid * x;
+                                double hi = k1 - grid * x;
+                                if (lo < 0.0) {
+                                    lo = 0.0;
+                                } else if (lo > (double) grid) {
+                                    lo = (double) grid;
+                                }
+                                if (hi < 0.0) {
+                                    hi = 0.0;
+                                } else if (hi > (double) grid) {
+                                    hi = (double) grid;
+                                }
+                                int c = (int) (hi - lo);
+                                if (c > 0) {
+                                    int next_val = s->cov_row[x] + c;
+                                    s->cov_row[x] = (next_val > max_cov) ? max_cov : next_val;
+                                }
+                            }
+                        } else {
+                            for (int x = x_min; x <= x_max; x++) {
+                                int c = 0;
+                                for (int g = 0; g < grid; g++) {
+                                    double sx = (double) x + s->sub_offsets[g];
+                                    if (x0 <= sx && sx < x1) {
+                                        c++;
+                                    }
+                                }
+                                if (c > 0) {
+                                    int next_val = s->cov_row[x] + c;
+                                    s->cov_row[x] = (next_val > max_cov) ? max_cov : next_val;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        unsigned char *dst = bm->data + (size_t) y * (size_t) width;
+        for (int x = 0; x < width; x++) {
+            int c = s->cov_row[x];
+            if (c > 0) {
+                if (c > max_cov) {
+                    c = max_cov;
+                }
+                int cov_byte = (int) lround(((double) c / (double) max_cov) * 255.0);
+                int out      = invert ? cov_byte : (255 - cov_byte);
+                dst[x] = valid_byte(out);
+            }
+        }
+    }
+
+    lmt_memory_free(boffs);
+    lmt_memory_free(fill);
+    lmt_memory_free(bindx);
+    lmt_memory_free(active);
+
+    return 1;
+}
+
+/*
     two-pass chamfer distance in pixel units (1 chamfer unit = 1/3 px). `mask` has length `w * h`
     (`1` = feature/ink pixel, `0` = background). `out_px_dist` receives `w * h` pixel distances
 
@@ -1027,7 +1305,9 @@ static int renderlib_glyph(lua_State *L)
     bm->scale   = mapper.scale;
     bm->advance = adv;
 
-    if (! glyph_rasterize_to_bytemap(bm, &scratch, grid, options.invert)) {
+    if (! (options.ael
+        ? glyph_rasterize_to_bytemap_ael(bm, &scratch, grid, options.invert)
+        : glyph_rasterize_to_bytemap    (bm, &scratch, grid, options.invert))) {
         goto cleanup;
     }
 
@@ -1278,7 +1558,7 @@ static int renderlib_scorepair(lua_State *L)
         }
     }
 
-    if (! chamfer_px_from_mask(mask1, cw, ch, dist1)) {
+    if (!chamfer_px_from_mask(mask1, cw, ch, dist1)) {
         lmt_memory_free(mask1);
         lmt_memory_free(dist1);
         return 0;
@@ -1905,27 +2185,34 @@ static inline double protrusion_row_u(bytemap_data *bm, int y, int flip_y)
     return (flip_y ? ((double) bm->oy - y - 0.5) : (y + 0.5 - (double) bm->oy)) / bm->scale;
 }
 
-static int renderlib_protrusion(lua_State *L)
-{
-    bytemap_data *bm = bytemaplib_valid(L, 1);
-    if (! bm || ! bm->data || ! bytemap_okay(bm->nx, bm->ny, bm->nz)) {
-        lua_createtable(L, 0, 3);
-        lua_pushinteger(L, 0);   lua_setfield(L, -2, "active_rows");
-        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "left_white");
-        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "right_white");
-        return 1;
-    }
+/*tex
 
-    int    options_idx   = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+The per-row ink scan and the band that \type{render.protrusion} measures and
+\type{render.corners} reduces, shared by both: for every row the leftmost and
+rightmost inked pixel (two-ended scan, so side bearings cost nothing), and the
+band in font units: from the baseline up to the x-height, extended upwards
+(downwards) as long as there is ink when \type{top} (\type{bottom}) is set and
+the glyph has ink in the lowest (highest) quarter of the band.
+
+*/
+
+typedef struct protrusion_scan {
+    int   *row_left;   /* per active row: leftmost inked pixel            */
+    int   *row_right;  /* per active row: rightmost inked pixel           */
+    int   *row_index;  /* per bitmap row: index into row_left/right, -1   */
+    int    active_rows;
+    int    ny;
+    int    flip_y;
+    double u_top;
+    double u_bottom;
+} protrusion_scan;
+
+static int protrusion_scan_rows(lua_State *L, bytemap_data *bm, int options_idx, protrusion_scan *scan)
+{
     double ink_threshold = lua_opt_field_num(L, options_idx, "ink_threshold", 0.25);
     double xheight       = lua_opt_field_num(L, options_idx, "xheight",       0.0);
-    double left_reach    = lua_opt_field_num(L, options_idx, "left_reach",    0.0);
-    double right_reach   = lua_opt_field_num(L, options_idx, "right_reach",   0.0);
-    double left_blank    = lua_opt_field_num(L, options_idx, "left_blank",    0.0);
-    double right_blank   = lua_opt_field_num(L, options_idx, "right_blank",   0.0);
 
     int flip_y = 1;
-    int rows   = 0;
     int top    = 0;
     int bottom = 0;
     if (options_idx) {
@@ -1935,9 +2222,6 @@ static int renderlib_protrusion(lua_State *L)
         } else if (lua_type(L, -1) == LUA_TNUMBER) {
             flip_y = lmt_tointeger(L, -1) != 0;
         }
-        lua_pop(L, 1);
-        lua_getfield(L, options_idx, "rows");
-        rows = lua_toboolean(L, -1);
         lua_pop(L, 1);
         lua_getfield(L, options_idx, "top");
         top = lua_toboolean(L, -1);
@@ -1950,57 +2234,38 @@ static int renderlib_protrusion(lua_State *L)
     if (ink_threshold < 0.0) { ink_threshold = 0.0; }
     if (ink_threshold > 1.0) { ink_threshold = 1.0; }
     if (xheight       < 0.0) { xheight       = 0.0; }
-    if (left_reach    < 0.0) { left_reach    = 0.0; }
-    if (right_reach   < 0.0) { right_reach   = 0.0; }
-    if (left_blank    < 0.0) { left_blank    = 0.0; }
-    if (right_blank   < 0.0) { right_blank   = 0.0; }
+
+    scan->row_left    = NULL;
+    scan->row_right   = NULL;
+    scan->row_index   = NULL;
+    scan->active_rows = 0;
+    scan->ny          = bm->ny;
+    scan->flip_y      = flip_y;
+    scan->u_top       = xheight;
+    scan->u_bottom    = 0.0;
 
     int threshold_byte = (int) lround(ink_threshold * 255.0);
     int nx             = bm->nx;
     int ny             = bm->ny;
     int nz             = bm->nz;
-    int *row_left      = lmt_memory_malloc((size_t) ny * sizeof(int));
-    int *row_right     = lmt_memory_malloc((size_t) ny * sizeof(int));
-    int *row_index     = lmt_memory_malloc((size_t) ny * sizeof(int));
 
-    if (! row_left || ! row_right || ! row_index) {
-        if (row_left)  { lmt_memory_free(row_left); }
-        if (row_right) { lmt_memory_free(row_right); }
-        if (row_index) { lmt_memory_free(row_index); }
-        return luaL_error(L, "out of memory in render.protrusion");
+    scan->row_left  = lmt_memory_malloc((size_t) ny * sizeof(int));
+    scan->row_right = lmt_memory_malloc((size_t) ny * sizeof(int));
+    scan->row_index = lmt_memory_malloc((size_t) ny * sizeof(int));
+
+    if (! scan->row_left || ! scan->row_right || ! scan->row_index) {
+        return 0;
     }
 
-    int    active_rows = 0;
-    int    band_rows   = 0;
-    double left_white  = 0.0;
-    double right_white = 0.0;
-    int    rows_idx    = 0;
-
-    if (rows && xheight > 0.0) {
-        /* this table stays on the stack until the result is made */
-        lua_newtable(L);
-        rows_idx = lua_gettop(L);
-    }
+    int active_rows = 0;
 
     for (int y = 0; y < ny; y++) {
         int l_x = -1;
         int r_x = -1;
         const unsigned char *row_ptr = bm->data + ((size_t) y * (size_t) nx * (size_t) nz);
 
-     // for (int x = 0; x < nx; x++) {
-     //     int v = bytemap_pixel_byte(bm, row_ptr + (size_t) x * (size_t) nz);
-     //     if (v >= threshold_byte) {
-     //         if (l_x < 0) {
-     //             l_x = x;
-     //         }
-     //         r_x = x;
-     //     }
-     // }
-
-        /* 
-            A two-ended scan: read the side bearings instead of every pixel; a run over thousands 
-            of glyphs makes the difference noticeable (mistal).
-        */
+        /* two-ended scan: read the side bearings instead of every pixel; a run
+           over thousands of glyphs makes the difference noticeable */
 
         for (int x = 0; x < nx; x++) {
             if (bytemap_pixel_byte(bm, row_ptr + (size_t) x * (size_t) nz) >= threshold_byte) {
@@ -2021,14 +2286,16 @@ static int renderlib_protrusion(lua_State *L)
         }
 
         if (l_x >= 0 && r_x >= l_x) {
-            row_left[active_rows]  = l_x;
-            row_right[active_rows] = r_x;
-            row_index[y]           = active_rows;
+            scan->row_left[active_rows]  = l_x;
+            scan->row_right[active_rows] = r_x;
+            scan->row_index[y]           = active_rows;
             active_rows++;
         } else {
-            row_index[y] = -1;
+            scan->row_index[y] = -1;
         }
     }
+
+    scan->active_rows = active_rows;
 
     if (xheight > 0.0 && bm->scale > 0.0) {
         double u_top    = xheight;
@@ -2037,7 +2304,7 @@ static int renderlib_protrusion(lua_State *L)
             int near_baseline = 0;
             int near_xheight  = 0;
             for (int y = 0; y < ny; y++) {
-                if (row_index[y] >= 0) {
+                if (scan->row_index[y] >= 0) {
                     double u = protrusion_row_u(bm, y, flip_y);
                     if (u >= 0.0 && u <= 0.25 * xheight) {
                         near_baseline = 1;
@@ -2052,7 +2319,7 @@ static int renderlib_protrusion(lua_State *L)
                     int    y = flip_y ? ny - 1 - k : k;
                     double u = protrusion_row_u(bm, y, flip_y);
                     if (u > xheight) {
-                        if (row_index[y] < 0) {
+                        if (scan->row_index[y] < 0) {
                             break;
                         } else {
                             u_top = u;
@@ -2066,7 +2333,7 @@ static int renderlib_protrusion(lua_State *L)
                     int    y = flip_y ? k : ny - 1 - k;
                     double u = protrusion_row_u(bm, y, flip_y);
                     if (u < 0.0) {
-                        if (row_index[y] < 0) {
+                        if (scan->row_index[y] < 0) {
                             break;
                         } else {
                             u_bottom = u;
@@ -2075,31 +2342,92 @@ static int renderlib_protrusion(lua_State *L)
                 }
             }
         }
-        for (int y = 0; y < ny; y++) {
-            double u = protrusion_row_u(bm, y, flip_y);
-            if (u >= u_bottom && u <= u_top) {
-                double w_l = bm->advance;
-                double w_r = bm->advance;
-                int    i   = row_index[y];
-                if (i >= 0) {
-                    w_l = ((double) (row_left[i] - bm->ox)) / bm->scale;
-                    w_r = bm->advance - ((double) (row_right[i] + 1 - bm->ox)) / bm->scale;
-                    if (left_reach  > 0.0 && w_l > left_reach ) { w_l = left_reach;  }
-                    if (right_reach > 0.0 && w_r > right_reach) { w_r = right_reach; }
-                } else {
-                    if (left_blank  > 0.0 && w_l > left_blank ) { w_l = left_blank;  }
-                    if (right_blank > 0.0 && w_r > right_blank) { w_r = right_blank; }
-                }
-                left_white  += w_l;
-                right_white += w_r;
-                band_rows++;
-                if (rows_idx) {
-                    lua_createtable(L, 0, 3);
-                    lua_pushnumber(L, u);   lua_setfield(L, -2, "y");
-                    lua_pushnumber(L, w_l); lua_setfield(L, -2, "left");
-                    lua_pushnumber(L, w_r); lua_setfield(L, -2, "right");
-                    lua_rawseti(L, rows_idx, band_rows);
-                }
+        scan->u_top    = u_top;
+        scan->u_bottom = u_bottom;
+    }
+
+    return 1;
+}
+
+static void protrusion_scan_free(protrusion_scan *scan)
+{
+    if (scan->row_left)  { lmt_memory_free(scan->row_left);  }
+    if (scan->row_right) { lmt_memory_free(scan->row_right); }
+    if (scan->row_index) { lmt_memory_free(scan->row_index); }
+}
+
+static int renderlib_protrusion(lua_State *L)
+{
+    bytemap_data *bm = bytemaplib_valid(L, 1);
+    if (! bm || ! bm->data || ! bytemap_okay(bm->nx, bm->ny, bm->nz)) {
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, 0);   lua_setfield(L, -2, "active_rows");
+        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "left_white");
+        lua_pushnumber (L, 0.0); lua_setfield(L, -2, "right_white");
+        return 1;
+    }
+
+    int    options_idx   = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    double xheight       = lua_opt_field_num(L, options_idx, "xheight",       0.0);
+    double left_reach    = lua_opt_field_num(L, options_idx, "left_reach",    0.0);
+    double right_reach   = lua_opt_field_num(L, options_idx, "right_reach",   0.0);
+    double left_blank    = lua_opt_field_num(L, options_idx, "left_blank",    0.0);
+    double right_blank   = lua_opt_field_num(L, options_idx, "right_blank",   0.0);
+
+    if (left_reach  < 0.0) { left_reach  = 0.0; }
+    if (right_reach < 0.0) { right_reach = 0.0; }
+    if (left_blank  < 0.0) { left_blank  = 0.0; }
+    if (right_blank < 0.0) { right_blank = 0.0; }
+
+    int rows = 0;
+    if (options_idx) {
+        lua_getfield(L, options_idx, "rows");
+        rows = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+    }
+
+    protrusion_scan scan;
+
+    if (! protrusion_scan_rows(L, bm, options_idx, &scan)) {
+        return luaL_error(L, "out of memory in render.protrusion");
+    }
+
+    int    active_rows = scan.active_rows;
+    int    band_rows   = 0;
+    double left_white  = 0.0;
+    double right_white = 0.0;
+    int    rows_idx    = 0;
+
+    if (rows && xheight > 0.0) {
+        /* this table stays on the stack until the result is made */
+        lua_newtable(L);
+        rows_idx = lua_gettop(L);
+    }
+
+    for (int y = 0; y < scan.ny; y++) {
+        double u = protrusion_row_u(bm, y, scan.flip_y);
+        if (u >= scan.u_bottom && u <= scan.u_top) {
+            double w_l = bm->advance;
+            double w_r = bm->advance;
+            int    i   = scan.row_index[y];
+            if (i >= 0) {
+                w_l = ((double) (scan.row_left[i] - bm->ox)) / bm->scale;
+                w_r = bm->advance - ((double) (scan.row_right[i] + 1 - bm->ox)) / bm->scale;
+                if (left_reach  > 0.0 && w_l > left_reach ) { w_l = left_reach;  }
+                if (right_reach > 0.0 && w_r > right_reach) { w_r = right_reach; }
+            } else {
+                if (left_blank  > 0.0 && w_l > left_blank ) { w_l = left_blank;  }
+                if (right_blank > 0.0 && w_r > right_blank) { w_r = right_blank; }
+            }
+            left_white  += w_l;
+            right_white += w_r;
+            band_rows++;
+            if (rows_idx) {
+                lua_createtable(L, 0, 3);
+                lua_pushnumber(L, u);   lua_setfield(L, -2, "y");
+                lua_pushnumber(L, w_l); lua_setfield(L, -2, "left");
+                lua_pushnumber(L, w_r); lua_setfield(L, -2, "right");
+                lua_rawseti(L, rows_idx, band_rows);
             }
         }
     }
@@ -2109,9 +2437,7 @@ static int renderlib_protrusion(lua_State *L)
         right_white /= band_rows;
     }
 
-    lmt_memory_free(row_left);
-    lmt_memory_free(row_right);
-    lmt_memory_free(row_index);
+    protrusion_scan_free(&scan);
 
     lua_createtable(L, 0, 4);
     lua_pushinteger(L, active_rows); lua_setfield(L, -2, "active_rows");
@@ -2122,6 +2448,174 @@ static int renderlib_protrusion(lua_State *L)
         lua_setfield(L, -2, "rows");
     }
     return 1;
+}
+
+/*tex
+
+The corner kerns of math in one go, \type{render.corners(bm, box, bands, options)}: the
+rows of the protrusion band placed in the box the backend draws the glyph in, and the
+least white between that ink and the edges of the box per corner, over the rows of the
+band of that corner, and per side over all rows. It is the combination of what the font
+mechanism does in Lua (\type{render.protrusion} with \type{rows}, then \type{place} and
+\type{whites} in \type{font-ren.lmt}), without the intermediate tables.
+
+\startitemize
+
+\startitem
+    \type{box}: \type{width} (the width of the box, in font units; the whites are measured
+    to its edges), \type{xoffset}, \type{yoffset}, \type{units} (1 for a glyph of the font
+    itself, else the factor between the units of the two fonts), \type{scale},
+    \type{extend}, \type{squeeze} and \type{slant}, as in the placement: x = scale *
+    extend * (xoffset + units * x) + scale * squeeze * slant * units * y and y = scale *
+    squeeze * (yoffset + units * y). The default for everything but \type{width} is
+    \type{1}, for \type{slant} and the offsets \type{0}.
+\stopitem
+
+\startitem
+    \type{bands}: \type{tl}, \type{tr}, \type{bl} and \type{br}, each the lowest and
+    highest placed y of the band of that corner, so \type{\{lo, hi\}}; a corner without a
+    band gets no white.
+\stopitem
+
+\startitem
+    \type{options}: the band options of \type{render.protrusion} (\type{xheight},
+    \type{top}, \type{bottom}, \type{ink_threshold}, \type{flip_y}); with \type{rows} set,
+    the placed rows come as second return value, each \type{\{y, left, right\}}, with the
+    placement of the middle of the row and of the left and right ink edge.
+\stopitem
+
+\stopitemize
+
+The result is the whites \type{tl}, \type{tr}, \type{bl}, \type{br}, \type{left} and
+\type{right}, in the units of the box; a white that no row falls in is absent, and so is
+one of the sides of a glyph without ink in the band.
+
+*/
+
+static int renderlib_corners(lua_State *L)
+{
+    bytemap_data *bm = bytemaplib_valid(L, 1);
+    if (! bm || ! bm->data || ! bytemap_okay(bm->nx, bm->ny, bm->nz)) {
+        lua_newtable(L);
+        return 1;
+    }
+
+    int box_idx   = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
+    int bands_idx = (lua_type(L, 3) == LUA_TTABLE) ? 3 : 0;
+    int opt_idx   = (lua_type(L, 4) == LUA_TTABLE) ? 4 : 0;
+
+    double width    = lua_opt_field_num(L, box_idx, "width",   0.0);
+    double xoffset  = lua_opt_field_num(L, box_idx, "xoffset", 0.0);
+    double yoffset  = lua_opt_field_num(L, box_idx, "yoffset", 0.0);
+    double units    = lua_opt_field_num(L, box_idx, "units",   1.0);
+    double scale    = lua_opt_field_num(L, box_idx, "scale",   1.0);
+    double extend   = scale * lua_opt_field_num(L, box_idx, "extend",  1.0);
+    double squeeze  = scale * lua_opt_field_num(L, box_idx, "squeeze", 1.0);
+    double slant    = squeeze * lua_opt_field_num(L, box_idx, "slant", 0.0);
+
+    double tl_lo = -HUGE_VAL, tl_hi = HUGE_VAL;
+    double tr_lo = -HUGE_VAL, tr_hi = HUGE_VAL;
+    double bl_lo = -HUGE_VAL, bl_hi = HUGE_VAL;
+    double br_lo = -HUGE_VAL, br_hi = HUGE_VAL;
+
+    if (bands_idx) {
+        static const char *names[] = { "tl", "tr", "bl", "br" };
+        double *los[] = { &tl_lo, &tr_lo, &bl_lo, &br_lo };
+        double *his[] = { &tl_hi, &tr_hi, &bl_hi, &br_hi };
+        for (int i = 0; i < 4; i++) {
+            lua_getfield(L, bands_idx, names[i]);
+            if (lua_type(L, -1) == LUA_TTABLE && lua_rawlen(L, -1) >= 2) {
+                *los[i] = lua_table_num(L, -1, 1, *los[i]);
+                *his[i] = lua_table_num(L, -1, 2, *his[i]);
+            }
+            lua_pop(L, 1);
+        }
+    }
+
+    int want_rows = 0;
+    if (opt_idx) {
+        lua_getfield(L, opt_idx, "rows");
+        want_rows = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+    }
+
+    protrusion_scan scan;
+
+    if (! protrusion_scan_rows(L, bm, opt_idx, &scan)) {
+        return luaL_error(L, "out of memory in render.corners");
+    }
+
+    if (want_rows) {
+        lua_newtable(L); /* placed rows, returned after the whites */
+    }
+    int rows_idx = want_rows ? lua_gettop(L) : 0;
+
+    lua_newtable(L);
+    int whites_idx = lua_gettop(L);
+
+    int    n_rows   = 0;
+    int    have_tl  = 0, have_tr = 0, have_bl = 0, have_br = 0;
+    int    have_left = 0, have_right = 0;
+    double tl = 0.0, tr = 0.0, bl = 0.0, br = 0.0, left = 0.0, right = 0.0;
+
+    if (scan.u_top > 0.0 && bm->scale > 0.0) {
+        for (int y = 0; y < scan.ny; y++) {
+            double u = protrusion_row_u(bm, y, scan.flip_y);
+            if (u >= scan.u_bottom && u <= scan.u_top) {
+                int i = scan.row_index[y];
+                if (i >= 0) {
+                    double w_l = ((double) (scan.row_left[i] - bm->ox)) / bm->scale;
+                    if (w_l < bm->advance) {
+                        double w_r = bm->advance - ((double) (scan.row_right[i] + 1 - bm->ox)) / bm->scale;
+                        double y_u = units * u;
+                        double dx  = slant * y_u;
+                        double py  = squeeze * (yoffset + y_u);
+                        double pl  = extend * (xoffset + units * w_l) + dx;
+                        double pr  = extend * (xoffset + units * (bm->advance - w_r)) + dx;
+                        double wl  = pl;
+                        double wr  = width - pr;
+                        n_rows++;
+                        if (py >= tl_lo && py <= tl_hi && (! have_tl || wl < tl)) { tl = wl; have_tl = 1; }
+                        if (py >= tr_lo && py <= tr_hi && (! have_tr || wr < tr)) { tr = wr; have_tr = 1; }
+                        if (py >= bl_lo && py <= bl_hi && (! have_bl || wl < bl)) { bl = wl; have_bl = 1; }
+                        if (py >= br_lo && py <= br_hi && (! have_br || wr < br)) { br = wr; have_br = 1; }
+                        if (! have_left  || wl < left)  { left  = wl; have_left  = 1; }
+                        if (! have_right || wr < right) { right = wr; have_right = 1; }
+                        if (rows_idx) {
+                            lua_createtable(L, 3, 0);
+                            lua_pushnumber(L, py);
+                            lua_rawseti(L, -2, 1);
+                            lua_pushnumber(L, pl);
+                            lua_rawseti(L, -2, 2);
+                            lua_pushnumber(L, pr);
+                            lua_rawseti(L, -2, 3);
+                            lua_rawseti(L, rows_idx, n_rows);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    protrusion_scan_free(&scan);
+
+    if (have_left) {
+        if (have_tl) { lua_pushnumber(L, tl); lua_setfield(L, whites_idx, "tl"); }
+        if (have_tr) { lua_pushnumber(L, tr); lua_setfield(L, whites_idx, "tr"); }
+        if (have_bl) { lua_pushnumber(L, bl); lua_setfield(L, whites_idx, "bl"); }
+        if (have_br) { lua_pushnumber(L, br); lua_setfield(L, whites_idx, "br"); }
+        lua_pushnumber(L, left);  lua_setfield(L, whites_idx, "left");
+        lua_pushnumber(L, right); lua_setfield(L, whites_idx, "right");
+    }
+
+    if (rows_idx) {
+        lua_pushvalue(L, whites_idx);
+        lua_pushvalue(L, rows_idx);
+        return 2;
+    } else {
+        lua_pushvalue(L, whites_idx);
+        return 1;
+    }
 }
 
 /*tex
@@ -2597,6 +3091,7 @@ static struct luaL_Reg renderlib_function_list[] = {
     { "heatmap",    renderlib_heatmap    },
     { "scankern",   renderlib_scankern   },
     { "protrusion", renderlib_protrusion },
+    { "corners",    renderlib_corners    },
     { "expansion",  renderlib_expansion  },
     { "outline",    renderlib_outline    },
     { "profile",    renderlib_profile    },
