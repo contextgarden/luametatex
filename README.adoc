@@ -67,6 +67,16 @@ All kind of aspects of the LuaMetaTeX engine, its development, experiment, ideas
 have been (and are) reported in user group publications as and in several documents in the ConTeXt
 distribution. The mailing list archives and contextgarden wiki are also a source of information.
 
+After BachoTeX 2026 Mikael and I started experimenting with Codex, Claude (paid plans, his machine) 
+and Gemini and Mistal (free plans, my machine). We only do that on code and mechanisms we know well
+and where huge numbers of tests have to be run and/or on code that occasionally needs a check because 
+it is platform specific. Because LuaMetaTeX is already stable for a while and because we operate in 
+the reference ConTeXt distribution there's little that can go wrong. LuaMetaTeX and ConTeXt are above
+all a human experience, if only because it's so visual and linked to what users expect. It's all 
+about plyaing with text and graphics, finding solutions, exploring possibilities and the more we end 
+up at the trocky edges the more we need to research. We report in various places about experiments
+like this because one can only have an opinion after a serious look at it. 
+
 Hans Hagen
 
 image::luametatex.svg[LuaMetaTeX,100%]

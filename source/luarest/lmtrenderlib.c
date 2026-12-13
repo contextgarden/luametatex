@@ -138,6 +138,31 @@ ideas come from and how they map to the C code and \LUA\ pipeline.
 So, as with other graphic gems we use we're back in the previous century and the older books on my 
 bookshelves. 
 
+When we were playing with math corner accent identification, the runtime for the initial caching 
+became longer and longer. So, after a few optimizations I wondered about more fundamental 
+improvements, 
+
+\starttyping
+Prototype results (standalone, exact 3/4 chamfer, byte-exact output)
+
+| size     | chamfer double | chamfer int32 | gain | heat exp | heat LUT | gain |
+|---------:|---------------:|--------------:|-----:|---------:|---------:|-----:|
+| 400²     | 3.2 ms         | 1.2 ms        | 2.8× | 1.8 ms   | 0.7 ms   | 2.5× |
+| 800²     | 12.9 ms        | 5.1 ms        | 2.6× | 8.2 ms   | 2.4 ms   | 3.4× |
+| 1600²    | 53.6 ms        | 20.3 ms       | 2.6× | 30.0 ms  | 9.6 ms   | 3.1× |
+
+Measured in the engine (800² pair of ring glyphs):
+
+| function  | before  | after   | gain |
+|-----------|--------:|--------:|-----:|
+| chamfer   | 27.9 ms | 11.2 ms | 2.5× |
+| scorepair | 28.6 ms | 13.9 ms | 2.1× |
+| scankern  | 81.8 ms | 49.7 ms | 1.6× |
+\stoptyping 
+
+So that is quite impressive and although we're talking of code that evolved over time so maybe not 
+optimal, mistal did a good job. 
+
 */
 
 typedef struct glyph_edge {
@@ -711,48 +736,53 @@ static int glyph_rasterize_to_bytemap(
 }
 
 /* 
-    two-pass chamfer distance in pixel units (1 chamfer unit = 1/3 px). `mask` has length `w * h` 
-    (`1` = feature/ink pixel, `0` = background). `out_px_dist` receives `w * h` pixel distances 
+
+    two-pass chamfer distance in pixel units (1 chamfer unit = 1/3 px). `mask` has length `w * h`
+    (`1` = feature/ink pixel, `0` = background). `out_px_dist` receives `w * h` pixel distances
+
+    The two passes run in integer chamfer units (1 unit = 1/3 px), which halves the memory
+    traffic of this bottleneck; all propagated sums are exact integers, so the pixel distances
+    that come out are identical to the previous double-precision version (some 2.6x faster).
 */
 
 static int chamfer_px_from_mask(const unsigned char *mask, int w, int h, double *out_px_dist)
 {
-    const double INF = 1e12;
+    const int INF_UNITS = 1 << 29;
     size_t n = (size_t) w * (size_t) h;
-    double *dist = lmt_memory_malloc(n * sizeof(double));
+    int *dist = lmt_memory_malloc(n * sizeof(int));
     if (! dist) {
         return 0;
     }
 
     for (size_t i = 0; i < n; i++) {
-        dist[i] = mask[i] ? 0.0 : INF;
+        dist[i] = mask[i] ? 0 : INF_UNITS;
     }
 
     for (int y = 0; y < h; y++) {
         size_t row = (size_t) y * (size_t) w;
         for (int x = 0; x < w; x++) {
             size_t idx = row + (size_t) x;
-            double d   = dist[idx];
+            int d      = dist[idx];
             if (x > 0) {
-                double v = dist[idx - 1] + 3.0;
+                int v = dist[idx - 1] + 3;
                 if (v < d) {
-                    d = v; 
+                    d = v;
                 }
             }
             if (y > 0) {
                 size_t prev_row = row - (size_t) w;
-                double v        = dist[prev_row + (size_t) x] + 3.0;
+                int v           = dist[prev_row + (size_t) x] + 3;
                 if (v < d) {
                     d = v;
                 }
                 if (x > 0) {
-                    double v2 = dist[prev_row + (size_t) x - 1] + 4.0;
+                    int v2 = dist[prev_row + (size_t) x - 1] + 4;
                     if (v2 < d) {
                         d = v2;
                     }
                 }
                 if (x < w - 1) {
-                    double v3 = dist[prev_row + (size_t) x + 1] + 4.0;
+                    int v3 = dist[prev_row + (size_t) x + 1] + 4;
                     if (v3 < d) {
                         d = v3;
                     }
@@ -766,27 +796,27 @@ static int chamfer_px_from_mask(const unsigned char *mask, int w, int h, double 
         size_t row = (size_t) y * (size_t) w;
         for (int x = w - 1; x >= 0; x--) {
             size_t idx = row + (size_t) x;
-            double d   = dist[idx];
+            int d      = dist[idx];
             if (x < w - 1) {
-                double v = dist[idx + 1] + 3.0;
+                int v = dist[idx + 1] + 3;
                 if (v < d) {
                     d = v;
                 }
             }
             if (y < h - 1) {
                 size_t next_row = row + (size_t) w;
-                double v1       = dist[next_row + (size_t) x] + 3.0;
+                int v1          = dist[next_row + (size_t) x] + 3;
                 if (v1 < d) {
                     d = v1;
                 }
                 if (x < w - 1) {
-                    double v2 = dist[next_row + (size_t) x + 1] + 4.0;
+                    int v2 = dist[next_row + (size_t) x + 1] + 4;
                     if (v2 < d) {
                         d = v2;
                     }
                 }
                 if (x > 0) {
-                    double v3 = dist[next_row + (size_t) x - 1] + 4.0;
+                    int v3 = dist[next_row + (size_t) x - 1] + 4;
                     if (v3 < d) {
                         d = v3;
                     }
@@ -797,11 +827,65 @@ static int chamfer_px_from_mask(const unsigned char *mask, int w, int h, double 
     }
 
     for (size_t i = 0; i < n; i++) {
-        out_px_dist[i] = dist[i] / 3.0;
+        out_px_dist[i] = (double) dist[i] / 3.0;
     }
 
     lmt_memory_free(dist);
     return 1;
+}
+
+/*tex
+
+    The proximity heat turns a distance into \type {exp(-d * inv_r)} and quantizes to a byte,
+    so a table over \type {t = d * inv_r} in \type {[0, 8]} with linear interpolation gives the
+    same bytes (beyond 8 the byte rounds to zero) at a fraction of the cost of the per-pixel
+    \type {exp} call.
+
+*/
+
+#define RENDER_HEAT_LUT_SIZE 8192
+#define RENDER_HEAT_T_MAX    8.0
+
+typedef struct render_heat_lut {
+    double value[RENDER_HEAT_LUT_SIZE + 1];
+    double scale;
+} render_heat_lut;
+
+/*tex
+
+    The table only depends on the fixed \type {T_MAX}, not on the radius, so it is
+    shared and initialized once (the flag avoids a rebuild on every call).
+
+*/
+
+static render_heat_lut render_heat_lut_table;
+static int            render_heat_lut_ready = 0;
+
+static const render_heat_lut *render_heat_lut_shared(void)
+{
+    if (! render_heat_lut_ready) {
+        render_heat_lut_table.value[0] = 1.0;
+        for (int i = 1; i <= RENDER_HEAT_LUT_SIZE; i++) {
+            render_heat_lut_table.value[i] = exp(- (double) i * (RENDER_HEAT_T_MAX / RENDER_HEAT_LUT_SIZE));
+        }
+        render_heat_lut_table.scale = ((double) RENDER_HEAT_LUT_SIZE) / RENDER_HEAT_T_MAX;
+        render_heat_lut_ready = 1;
+    }
+    return &render_heat_lut_table;
+}
+
+static inline double render_heat_lut_get(const render_heat_lut *lut, double t)
+{
+    if (t <= 0.0) {
+        return 1.0;
+    }
+    double f = t * lut->scale;
+    if (f >= RENDER_HEAT_LUT_SIZE) {
+        return 0.0;
+    }
+    int    k  = (int) f;
+    double fr = f - (double) k;
+    return lut->value[k] + fr * (lut->value[k + 1] - lut->value[k]);
 }
 
 static bytemap_data *alloc_bytemap_userdata(lua_State *L, int nx, int ny, int nz)
@@ -1036,9 +1120,11 @@ static int renderlib_chamfer(lua_State *L)
     double inv_r  = 1.0 / fmax(radius, 0.001);
     double m_dist = max_dist > 0.0 ? max_dist : fmax(radius * 4.0, 1.0);
 
+    const render_heat_lut *heat_lut = as_heat ? render_heat_lut_shared() : NULL;
+
     for (size_t i = 0; i < n; i++) {
         double d = px_dist[i];
-        double v = as_heat ? exp(-d * inv_r) : (1.0 - fmin(d, m_dist) / m_dist);
+        double v = as_heat ? render_heat_lut_get(heat_lut, d * inv_r) : (1.0 - fmin(d, m_dist) / m_dist);
         int    b = (int) lround(fmax(0.0, fmin(1.0, v)) * 255.0);
         out->data[i] = valid_byte(b);
     }
@@ -1192,12 +1278,23 @@ static int renderlib_scorepair(lua_State *L)
         }
     }
 
-    if (!chamfer_px_from_mask(mask1, cw, ch, dist1)) {
+    if (! chamfer_px_from_mask(mask1, cw, ch, dist1)) {
         lmt_memory_free(mask1);
         lmt_memory_free(dist1);
         return 0;
     }
     lmt_memory_free(mask1);
+
+    /* the rows of bm1 with ink, precomputed once instead of scanned per row of bm2 */
+
+    unsigned char *ink1 = lmt_memory_malloc((size_t) h1);
+    if (! ink1) {
+        lmt_memory_free(dist1);
+        return 0;
+    }
+    for (int y = 0; y < h1; y++) {
+        ink1[y] = (unsigned char) bytemap_row_has_ink(bm1, y, threshold_byte);
+    }
 
     int    s2           = bm2->nz > 0 ? bm2->nz : 1;
     double min_distance = INFINITY;
@@ -1233,7 +1330,7 @@ static int renderlib_scorepair(lua_State *L)
         int max_x_in_row = has_edge_depth
             ? (int) fmin((double) (w2 - 1), floor((double) first_x + edge_depth_px))
             : (w2 - 1);
-        int shared = bytemap_row_has_ink(bm1, y, threshold_byte);
+        int shared = (y < h1) ? ink1[y] : 0;
 
         for (int x = 0; x <= max_x_in_row; x++) {
             unsigned char b2 = bm2->data[r2 + (size_t) x * (size_t) s2];
@@ -1271,6 +1368,7 @@ static int renderlib_scorepair(lua_State *L)
     }
 
     lmt_memory_free(dist1);
+    lmt_memory_free(ink1);
 
     double avg_coupling = (n_shared  > 0) ? (shared_sum   / (double) n_shared)
                         : (n_samples > 0) ? (coupling_sum / (double) n_samples) : 0.0;
@@ -1430,8 +1528,11 @@ static int renderlib_heatmap(lua_State *L)
     out->usage   = bytemap_usage_unset;
     out->scale   = out_scale;
     double inv_r = 1.0 / fmax(radius, 0.001);
+
+    const render_heat_lut *heat_lut = render_heat_lut_shared();
+
     for (size_t i = 0; i < n; i++) {
-        double heat = exp(-px_dist[i] * inv_r);
+        double heat = render_heat_lut_get(heat_lut, px_dist[i] * inv_r);
         int    b    = (int) lround(fmax(0.0, fmin(1.0, heat)) * 255.0);
         out->data[i] = valid_byte(b);
     }
@@ -1625,6 +1726,18 @@ static int renderlib_scankern(lua_State *L)
     }
     lmt_memory_free(mask1);
 
+    /* the rows of bm1 with ink, precomputed once instead of scanned per row of bm2 */
+
+    unsigned char *ink1 = lmt_memory_malloc((size_t) h1);
+    if (! ink1) {
+        lmt_memory_free(dist1);
+        if (samples) lmt_memory_free(samples);
+        return 0;
+    }
+    for (int y = 0; y < h1; y++) {
+        ink1[y] = (unsigned char) bytemap_row_has_ink(bm1, y, threshold_byte);
+    }
+
     int    s2          = bm2->nz > 0 ? bm2->nz : 1;
     size_t n_samples   = 0;
     size_t n_shared    = 0;
@@ -1646,7 +1759,7 @@ static int renderlib_scankern(lua_State *L)
         int max_x_in_row = has_edge_depth
             ? (int) fmin((double) (w2 - 1), floor((double) first_x + edge_depth_px))
             : (w2 - 1);
-        int shared = bytemap_row_has_ink(bm1, y, threshold_byte);
+        int shared = (y < h1) ? ink1[y] : 0;
 
         for (int x = 0; x <= max_x_in_row; x++) {
             if (bm2->data[r2 + (size_t) x * (size_t) s2] >= threshold_byte) {
@@ -1721,6 +1834,7 @@ static int renderlib_scankern(lua_State *L)
     }
 
     lmt_memory_free(dist1);
+    lmt_memory_free(ink1);
     if (samples) {
         lmt_memory_free(samples);
     }
@@ -1873,13 +1987,36 @@ static int renderlib_protrusion(lua_State *L)
         int r_x = -1;
         const unsigned char *row_ptr = bm->data + ((size_t) y * (size_t) nx * (size_t) nz);
 
+     // for (int x = 0; x < nx; x++) {
+     //     int v = bytemap_pixel_byte(bm, row_ptr + (size_t) x * (size_t) nz);
+     //     if (v >= threshold_byte) {
+     //         if (l_x < 0) {
+     //             l_x = x;
+     //         }
+     //         r_x = x;
+     //     }
+     // }
+
+        /* 
+            A two-ended scan: read the side bearings instead of every pixel; a run over thousands 
+            of glyphs makes the difference noticeable (mistal).
+        */
+
         for (int x = 0; x < nx; x++) {
-            int v = bytemap_pixel_byte(bm, row_ptr + (size_t) x * (size_t) nz);
-            if (v >= threshold_byte) {
-                if (l_x < 0) {
-                    l_x = x;
+            if (bytemap_pixel_byte(bm, row_ptr + (size_t) x * (size_t) nz) >= threshold_byte) {
+                l_x = x;
+                break;
+            }
+        }
+        if (l_x >= 0) {
+            for (int x = nx - 1; x > l_x; x--) {
+                if (bytemap_pixel_byte(bm, row_ptr + (size_t) x * (size_t) nz) >= threshold_byte) {
+                    r_x = x;
+                    break;
                 }
-                r_x = x;
+            }
+            if (r_x < 0) {
+                r_x = l_x; /* a single inked pixel in the row */
             }
         }
 
@@ -2392,26 +2529,45 @@ static int renderlib_profile(lua_State *L)
         depths[i]  = -INFINITY;
     }
 
+    /* row-major pass over the bytemap (the column-major alternative has a nx·nz stride),
+       updating the first and last inked row per column */
+
+    int *col_first = lmt_memory_malloc((size_t) nx * sizeof(int));
+    int *col_last  = lmt_memory_malloc((size_t) nx * sizeof(int));
+    if (! col_first || ! col_last) {
+        if (col_first) { lmt_memory_free(col_first); }
+        if (col_last)  { lmt_memory_free(col_last); }
+        lmt_memory_free(heights);
+        return luaL_error(L, "out of memory in render.profile");
+    }
     for (int x = 0; x < nx; x++) {
-        int first = -1;
-        int last  = -1;
-        for (int y = 0; y < ny; y++) {
-            if (bytemap_pixel_byte(bm, bm->data + ((size_t) y * (size_t) nx + (size_t) x) * (size_t) nz) >= threshold) {
-                if (first < 0) {
-                    first = y;
+        col_first[x] = -1;
+        col_last[x]  = -1;
+    }
+    for (int y = 0; y < ny; y++) {
+        const unsigned char *row_ptr = bm->data + (size_t) y * (size_t) nx * (size_t) nz;
+        for (int x = 0; x < nx; x++) {
+            if (bytemap_pixel_byte(bm, row_ptr + (size_t) x * (size_t) nz) >= threshold) {
+                if (col_first[x] < 0) {
+                    col_first[x] = y;
                 }
-                last = y;
+                col_last[x] = y;
             }
         }
+    }
+    for (int x = 0; x < nx; x++) {
+        int first = col_first[x];
         if (first >= 0) {
             /* the top of the highest row with ink and the bottom of the lowest, in pixels */
-            double height = flip_y ? (double) (bm->oy - first)    : (double) (last + 1 - bm->oy);
-            double depth  = flip_y ? (double) (last + 1 - bm->oy) : (double) (bm->oy - first);
+            double height = flip_y ? (double) (bm->oy - first)        : (double) (col_last[x] + 1 - bm->oy);
+            double depth  = flip_y ? (double) (col_last[x] + 1 - bm->oy) : (double) (bm->oy - first);
             int    slice  = (int) floor(((double) x + 0.5) / columns);
             heights[slice] = fmax(heights[slice], height);
             depths [slice] = fmax(depths [slice], depth);
         }
     }
+    lmt_memory_free(col_first);
+    lmt_memory_free(col_last);
 
     lua_createtable(L, 0, 4);
     lua_pushnumber(L, - (double) bm->ox / scale);
