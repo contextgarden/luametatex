@@ -161,12 +161,12 @@ Measured in the engine (800² pair of ring glyphs):
 \stoptyping 
 
 So that is quite impressive and although we're talking of code that evolved over time so maybe not 
-optimal, mistal did a good job. We did quite some benchmarks and looked at where there was something
-to gain and in the process mistray cooked up an alternative rasterizer based on an active edge list 
+optimal, mistral did a good job. We did quite some benchmarks and looked at where there was something
+to gain and in the process mistral cooked up an alternative rasterizer based on an active edge list 
 that wasn't faster on fake shapes but in the end made us gain a little, so we kept it. 
 
 In parallel we worked on the math fonts and kerns there so in the end we ended up with the code 
-below being a combination of Gemini (initial), Claude (experiments), Codex (suggestions), Mitral 
+below being a combination of Gemini (initial), Claude (experiments), Codex (suggestions), Mistral 
 (bettering) and Hans (whatever) code. All went in relative small steps, with lots of testing, 
 suggesting, looking at results. Although at some point we will consider it good enough to expose 
 to users we expect follow ups because, as any other complex subsystem, it can take years before 
@@ -823,12 +823,12 @@ static int glyph_rasterize_to_bytemap(
 
         e1 0.2-2.7   e2 1.4-4.8   e3 2.9-5.5   e4 0.6-3.3   e5 3.1-5.9
 
-        row 0  admit {e1,e4}   active = {e1,e4}
-        row 1  admit {e2}      active = {e1,e2,e4}
-        row 2  admit {e3}      active = {e1,e2,e3,e4}
-        row 3  drop e1         active = {e2,e3,e4,e5}
-        row 4  drop e4         active = {e2,e3,e5}
-        row 5  drop e2         active = {e3,e5}
+        row 0  admit {e1,e4}           active = {e1,e4}
+        row 1  admit {e2}              active = {e1,e2,e4}
+        row 2  admit {e3}              active = {e1,e2,e3,e4}
+        row 3  admit {e5}     drop e1  active = {e2,e3,e4,e5}
+        row 4                 drop e4  active = {e2,e3,e5}
+        row 5                 drop e2  active = {e3,e5}
 
     The per-subrow crossing test, hit interpolation, qsort, winding walk and
     coverage accumulation below are copied verbatim from the default version,

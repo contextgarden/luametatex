@@ -205,10 +205,10 @@ void tex_initialize_fonts(void)
         for (int i = 0; i < lmt_font_state.font_data.minimum; i++) {
             tmp[i] = NULL;
         }
-        lmt_font_state.fonts = tmp;
+        lmt_font_state.fonts               = tmp;
         lmt_font_state.font_data.allocated = lmt_font_state.font_data.minimum;
-        lmt_font_state.font_data.top = lmt_font_state.font_data.minimum;
-        lmt_font_state.font_data.ptr = -1; /* we need to end up with id zero first */
+        lmt_font_state.font_data.top       = lmt_font_state.font_data.minimum;
+        lmt_font_state.font_data.ptr       = -1; /* we need to end up with id zero first */
         tex_create_null_font();
     } else {
         tex_overflow_error("fonts", lmt_font_state.font_data.minimum);
@@ -233,10 +233,10 @@ int tex_new_font_id(void)
             for (int i = lmt_font_state.font_data.top + 1; i < top; i++) {
                 tmp[i] = NULL;
             }
-            lmt_font_state.fonts = tmp;
+            lmt_font_state.fonts               = tmp;
             lmt_font_state.font_data.allocated = top;
-            lmt_font_state.font_data.top = top;
-            lmt_font_state.font_data.ptr += 1;
+            lmt_font_state.font_data.top       = top;
+            lmt_font_state.font_data.ptr      += 1;
             return lmt_font_state.font_data.ptr;
         }
     }
@@ -409,25 +409,25 @@ void tex_char_malloc_mathinfo(charinfo *ci)
     int size = sizeof(mathinfo);
     mathinfo *mi = lmt_memory_calloc(1, (size_t) size);
     if (mi) {
-        mi->extensible_recipe = NULL;
+        mi->extensible_recipe            = NULL;
         /* */
-        mi->top_left_math_kern_array = NULL;
-        mi->top_right_math_kern_array = NULL;
+        mi->top_left_math_kern_array     = NULL;
+        mi->top_right_math_kern_array    = NULL;
         mi->bottom_right_math_kern_array = NULL;
-        mi->bottom_left_math_kern_array = NULL;
+        mi->bottom_left_math_kern_array  = NULL;
         /* zero annyway: */
-        mi->top_left_kern = 0;
-        mi->top_right_kern = 0;
-        mi->bottom_left_kern = 0;
-        mi->bottom_right_kern = 0;
+        mi->top_left_kern                = 0;
+        mi->top_right_kern               = 0;
+        mi->bottom_left_kern             = 0;
+        mi->bottom_right_kern            = 0;
         /* */
-        mi->left_margin = 0;
-        mi->right_margin = 0;
-        mi->top_margin = 0;
-        mi->bottom_margin = 0;
+        mi->left_margin                  = 0;
+        mi->right_margin                 = 0;
+        mi->top_margin                   = 0;
+        mi->bottom_margin                = 0;
         /* */
-        mi->top_overshoot = INT_MIN;
-        mi->bottom_overshoot = INT_MIN;
+        mi->top_overshoot                = INT_MIN;
+        mi->bottom_overshoot             = INT_MIN;
         if (ci->math) {
             /*tex This seldom or probably never happens. */
             tex_set_charinfo_extensible_recipe(ci, NULL);
@@ -628,18 +628,18 @@ int tex_get_math_char(halfword f, int c, int size, scaled *scale, scaled *xscale
         /* */
         if (direction) { 
             charinfo *ci = &tf->chardata[id];
-            int m = ci->math ? ci->math->mirror : 0;
+            int        m = ci->math ? ci->math->mirror : 0;
             if (m && proper_char_index(f, m)) {
                 int mid = aux_find_charinfo_id(f, m);
                 if (mid) { 
                     id = mid;
-                    c = m;
+                    c  = m;
                 }
             }
         }
         /* */
         if (size && tf->compactmath) {
-            for (int i=1;i<=size;i++) {
+            for (int i = 1; i <= size; i++) {
                 charinfo *ci = &tf->chardata[id];
                 if (ci->math) {
                     int s = ci->math->smaller;
@@ -685,12 +685,12 @@ void tex_append_charinfo_extensible_recipe(charinfo *ci, int glyph, int startcon
         extinfo *ext = lmt_memory_malloc((size_t) size);
         if (ext) {
             extinfo *lst = ci->math->extensible_recipe;
-            ext->next = NULL;
-            ext->glyph = glyph;
+            ext->next          = NULL;
+            ext->glyph         = glyph;
             ext->start_overlap = startconnect;
-            ext->end_overlap = endconnect;
-            ext->advance = advance;
-            ext->extender = extender;
+            ext->end_overlap   = endconnect;
+            ext->advance       = advance;
+            ext->extender      = extender;
             if (lst) {
                 while (lst->next) {
                     lst = lst->next;
@@ -921,13 +921,13 @@ static void tex_aux_reset_font(halfword f)
     lmt_memory_free(tf->parameter_base);
     lmt_memory_free(tf->math_parameter_base);
     memset(tf, 0, sizeof(texfont));
-    tf->first_character = 1;
-    tf->hyphen_char = '-';
-    tf->skew_char = -1;
-    tf->characters = characters;
-    tf->chardata = ci;
-    tf->chardata_size = 1;
-    tf->weight = 1.0;
+    tf->first_character  = 1;
+    tf->hyphen_char      = '-';
+    tf->skew_char        = -1;
+    tf->characters       = characters;
+    tf->chardata         = ci;
+    tf->chardata_size    = 1;
+    tf->weight           = 1.0;
     tf->use_design_sizes = 0; /*tex set at the \LUA\ end: |usedesignsizes|. */
     memset(&(tf->design_sizes), 0, max_n_of_design_sizes * sizeof(halfword));
     tex_set_font_parameters(f, last_font_parameter);
@@ -1068,8 +1068,8 @@ halfword tex_checked_font_adjust(halfword adjust_spacing, halfword adjust_spacin
 {
     if (adjust_spacing >= adjust_spacing_full) {
         if (adjust_spacing_step > 0) {
-            lmt_font_state.adjust_step = adjust_spacing_step;
-            lmt_font_state.adjust_shrink = adjust_spacing_shrink;
+            lmt_font_state.adjust_step    = adjust_spacing_step;
+            lmt_font_state.adjust_shrink  = adjust_spacing_shrink;
             lmt_font_state.adjust_stretch = adjust_spacing_stretch;
             if (lmt_font_state.adjust_step > max_font_adjust_step) {
                 lmt_font_state.adjust_step = max_font_adjust_step;
@@ -1089,8 +1089,8 @@ halfword tex_checked_font_adjust(halfword adjust_spacing, halfword adjust_spacin
     } else {
         adjust_spacing = adjust_spacing_off;
     }
-    lmt_font_state.adjust_step = 0;
-    lmt_font_state.adjust_shrink = 0;
+    lmt_font_state.adjust_step    = 0;
+    lmt_font_state.adjust_shrink  = 0;
     lmt_font_state.adjust_stretch = 0;
     return adjust_spacing;
 }
@@ -1198,10 +1198,10 @@ void tex_set_scaled_parameter(halfword f, halfword code, scaled v)
 halfword tex_get_scaled_glue(halfword f)
 {
     halfword p = tex_new_glue_node(zero_glue, space_skip_glue);
-    glue_amount(p) = tex_aux_font_x_scaled(font_parameter(f, space_code));
+    glue_amount (p) = tex_aux_font_x_scaled(font_parameter(f, space_code));
     glue_stretch(p) = tex_aux_font_x_scaled(font_parameter(f, space_stretch_code));
-    glue_shrink(p) = tex_aux_font_x_scaled(font_parameter(f, space_shrink_code));
-    glue_font(p) = f;
+    glue_shrink (p) = tex_aux_font_x_scaled(font_parameter(f, space_shrink_code));
+    glue_font   (p) = f;
     return p;
 }
 
@@ -1209,9 +1209,9 @@ halfword tex_get_scaled_parameter_glue(quarterword p, quarterword s)
 {
     halfword n = tex_new_glue_node(zero_glue, s);
     halfword g = glue_parameter(p);
-    glue_amount(n) = tex_aux_font_x_scaled(glue_amount(g));
+    glue_amount (n) = tex_aux_font_x_scaled(glue_amount(g));
     glue_stretch(n) = tex_aux_font_x_scaled(glue_stretch(g));
-    glue_shrink(n) = tex_aux_font_x_scaled(glue_shrink(g));
+    glue_shrink (n) = tex_aux_font_x_scaled(glue_shrink(g));
     return n;
 }
 
@@ -1419,7 +1419,7 @@ static void tex_aux_handle_ligature_pair(halfword target, int location)
 static halfword tex_aux_handle_ligature_word(halfword current)
 {
     halfword right = null;
-    halfword last = null; /* cf LuaTeX patch, an ancient border case buglet. */
+    halfword last  = null; /* cf LuaTeX patch, an ancient border case buglet. */
     if (node_type(current) == boundary_node) {
         halfword previous = node_prev(current);
         halfword next = node_next(current);
@@ -1550,7 +1550,7 @@ static halfword tex_aux_handle_ligature_word(halfword current)
                 forward = node_next(current);
                 while (forward && node_type(forward) == glyph_node && tex_aux_apply_base_ligaturing(forward)) {
                     halfword replace = disc_no_break_tail(current);
-                    halfword post = disc_post_break_tail(current);
+                    halfword post    = disc_post_break_tail(current);
                     if (tex_aux_found_ligature(replace, forward) || tex_aux_found_ligature(post, forward)) {
                         tex_try_couple_nodes(current, node_next(forward));
                         tex_uncouple_node(forward);
@@ -1664,7 +1664,7 @@ static halfword tex_aux_add_kern_before(halfword left, halfword right, halfword 
         scaled k = tex_raw_get_kern(glyph_font(left), glyph_character(left), glyph_character(right));
         if (k) {
             k = tex_aux_glyph_lr_scaled(left, right, k);
-            scaled kern = tex_new_kern_node(k, font_kern_subtype);
+            scaled   kern     = tex_new_kern_node(k, font_kern_subtype);
             halfword previous = node_prev(right);
             if (previous) {
                 tex_couple_nodes(previous, kern);
@@ -1689,7 +1689,7 @@ static halfword tex_aux_add_kern_after(halfword left, halfword right, halfword a
         scaled k = tex_raw_get_kern(glyph_font(left), glyph_character(left), glyph_character(right));
         if (k) {
             k = tex_aux_glyph_lr_scaled(left, right, k);
-            scaled kern = tex_new_kern_node(k, font_kern_subtype);
+            scaled   kern = tex_new_kern_node(k, font_kern_subtype);
             halfword next = node_next(after);
             tex_couple_nodes(after, kern);
             tex_try_couple_nodes(kern, next);
@@ -1756,7 +1756,7 @@ static halfword tex_aux_do_handle_kerning(halfword root, halfword init_left, hal
                 }
             } else {
                 if (currenttype == disc_node) {
-                    halfword next = node_next(current);
+                    halfword next  = node_next(current);
                     halfword right = next && node_type(next) == glyph_node && tex_aux_apply_base_kerning(next) ? next : null;
                     tex_aux_handle_discretionary_kerning(current, pre_break_code, left, null);
                     tex_aux_handle_discretionary_kerning(current, post_break_code, null, right);
@@ -1782,7 +1782,7 @@ static halfword tex_aux_do_handle_kerning(halfword root, halfword init_left, hal
             }
             if (glyph_character(left) < 0) {
                 halfword previous = node_prev(left);
-                halfword next = node_next(left);
+                halfword next     = node_next(left);
                 if (! previous) {
                     previous = root;
                 }
@@ -1850,10 +1850,10 @@ static halfword tex_aux_handle_glyphrun_fallback(halfword head, int ligaturing, 
                 tex_handle_kerning(head, null);
             }
         } else {
-            int is_par = node_type(head) == par_node;
+            int      is_par   = node_type(head) == par_node;
             halfword previous = is_par ? head : node_prev(head);
-            halfword first = is_par ? node_next(head) : head;
-            halfword root = tex_new_node(nesting_node, unset_nesting_code);
+            halfword first    = is_par ? node_next(head) : head;
+            halfword root     = tex_new_node(nesting_node, unset_nesting_code);
             if (root) {
                 tex_try_couple_nodes(root, first);
                 if (ligaturing) {
@@ -2307,7 +2307,7 @@ scaled tex_char_total_from_glyph(halfword g)
 {
     charinfo *ci = tex_aux_char_info(glyph_font(g), glyph_character(g));
     scaled ht = ci->height + (has_charinfo_tag(ci,below_baseline_tag) ? 0 : tex_aux_glyph_weight_done(g));
-    scaled dp = ci->depth + (has_charinfo_tag(ci,above_baseline_tag) ? 0 : tex_aux_glyph_weight_done(g));
+    scaled dp = ci->depth  + (has_charinfo_tag(ci,above_baseline_tag) ? 0 : tex_aux_glyph_weight_done(g));
     return tex_aux_glyph_y_scaled(g, (ht > 0 ? ht : 0) + (dp > 0 ? dp : 0)); /* so not progression */
 }
 
