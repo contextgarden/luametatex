@@ -161,7 +161,16 @@ Measured in the engine (800² pair of ring glyphs):
 \stoptyping 
 
 So that is quite impressive and although we're talking of code that evolved over time so maybe not 
-optimal, mistal did a good job. 
+optimal, mistal did a good job. We did quite some benchmarks and looked at where there was something
+to gain and in the process mistray cooked up an alternative rasterizer based on an active edge list 
+that wasn't faster on fake shapes but in the end made us gain a little, so we kept it. 
+
+In parallel we worked on the math fonts and kerns there so in the end we ended up with the code 
+below being a combination of Gemini (initial), Claude (experiments), Codex (suggestions), Mitral 
+(bettering) and Hans (whatever) code. All went in relative small steps, with lots of testing, 
+suggesting, looking at results. Although at some point we will consider it good enough to expose 
+to users we expect follow ups because, as any other complex subsystem, it can take years before 
+we're satisfied. 
 
 */
 
@@ -681,10 +690,11 @@ static int glyph_add_subrow_coverage(
                 if (x_max >= width) {
                     x_max = width - 1;
                 }
-                /* for a power-of-two grid the subpixel offsets are exact, so the
-                   sample count over [x0,x1) is a closed-form integer expression
-                   (see the AEL section for the derivation); other grids keep the
-                   per-sample loop */
+                /* 
+                    For a power-of-two grid the subpixel offsets are exact, so the sample count 
+                    over [x0,x1) is a closed-form integer expression (see the AEL section for the 
+                    derivation); other grids keep the per-sample loop.
+                */
                 double k0 = 0.0;
                 double k1 = 0.0;
                 if (s->grid_pow2) {
@@ -779,9 +789,8 @@ static int glyph_rasterize_to_bytemap(
 }
 
 /*
-    ==================================================================================
-    EXPERIMENT: alternative rasterizer based on an active edge list (AEL)
-    ==================================================================================
+
+    An alternative rasterizer based on an active edge list (AEL)
 
     Enabled with \type {ael = true} in the glyph options; the default stays the
     full rescan in \type {glyph_rasterize_to_bytemap} above so that both can be
@@ -798,6 +807,29 @@ static int glyph_rasterize_to_bytemap(
     - each subrow then only iterates the active list, and the x hits therefore
       enter the sort in the same relative order as in the default version.
 
+    Seen from the side of a ring glyph (a middle row crosses 4 edges):
+
+        .---------.
+       /           \
+      /    .---.    \
+     |    /     \    |
+    -X----X------X---X-     row y: the 4 crossings ARE the active list
+     |    \     /    |
+      \    '---'    /
+       \           /
+        '---------'
+
+    and the bookkeeping (drop when ymax <= y, admit bucket[y]):
+
+        e1 0.2-2.7   e2 1.4-4.8   e3 2.9-5.5   e4 0.6-3.3   e5 3.1-5.9
+
+        row 0  admit {e1,e4}   active = {e1,e4}
+        row 1  admit {e2}      active = {e1,e2,e4}
+        row 2  admit {e3}      active = {e1,e2,e3,e4}
+        row 3  drop e1         active = {e2,e3,e4,e5}
+        row 4  drop e4         active = {e2,e3,e5}
+        row 5  drop e2         active = {e3,e5}
+
     The per-subrow crossing test, hit interpolation, qsort, winding walk and
     coverage accumulation below are copied verbatim from the default version,
     so the bytemap output is bit-for-bit identical; only the amount of work per
@@ -810,7 +842,7 @@ static int glyph_rasterize_to_bytemap(
     clamp(ceil(grid*x0 - 0.5) - grid*x, 0, grid). This replaces the per-sample
     inner loop (see the span coverage code in both rasterizers); grids that are
     no power of two keep the loop, as their offsets do not round exactly.
-    ==================================================================================
+
 */
 
 static int glyph_rasterize_to_bytemap_ael(

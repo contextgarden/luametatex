@@ -2324,10 +2324,10 @@ scaledkrn tex_char_corner_kerns_from_glyph(halfword g)
     if (ci->math) { 
         scaled w = tex_aux_glyph_weight_done(g);
         return (scaledkrn) { 
-            .bl = ci->math->bottom_left_kern  ? tex_aux_glyph_y_scaled(g, ci->math->bottom_left_kern  + w) : 0,
-            .br = ci->math->bottom_right_kern ? tex_aux_glyph_y_scaled(g, ci->math->bottom_right_kern + w) : 0,
-            .tr = ci->math->top_right_kern    ? tex_aux_glyph_y_scaled(g, ci->math->top_right_kern    + w) : 0,
-            .tl = ci->math->top_left_kern     ? tex_aux_glyph_y_scaled(g, ci->math->top_left_kern     + w) : 0,
+            .bl = ci->math->bottom_left_kern  ? tex_aux_glyph_x_scaled(g, ci->math->bottom_left_kern  + w) : 0,
+            .br = ci->math->bottom_right_kern ? tex_aux_glyph_x_scaled(g, ci->math->bottom_right_kern + w) : 0,
+            .tr = ci->math->top_right_kern    ? tex_aux_glyph_x_scaled(g, ci->math->top_right_kern    + w) : 0,
+            .tl = ci->math->top_left_kern     ? tex_aux_glyph_x_scaled(g, ci->math->top_left_kern     + w) : 0,
         };
     } else { 
         return (scaledkrn) { 0, 0, 0, 0 }; 
