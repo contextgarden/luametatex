@@ -219,12 +219,16 @@ typedef void (*voidf)(void);
 
 
 /*
-** An unsigned with (at least) 4 bytes
+** Integers with (at least) 4 bytes
 */
 #if LUAI_IS32INT
 typedef unsigned int l_uint32;
+typedef int l_int32;
+#define L_INT32_MAX INT_MAX
 #else
 typedef unsigned long l_uint32;
+typedef long l_int32;
+#define L_INT32_MAX LONG_MAX
 #endif
 
 
@@ -295,6 +299,22 @@ typedef unsigned long l_uint32;
    (n) < -(LUA_NUMBER)(LUA_MININTEGER) && \
       (*(p) = (LUA_INTEGER)(n), 1))
 
+
+/*
+** Maximum length of a numeral to be converted to a number. Lua should
+** be able to read back the numerals it can write. The standard size set
+** here (1024 for 64-bit systems) hould be more than enough for that,
+** but long double can need a much larger limit.  The maximum size for
+** a numeral is produced by format('%.99f', -maxfloat), and is equal to
+** 99 + 3 ('-', '.', and '\0') + number of decimal digits to represent
+** maxfloat (which is maximum exponent + 1). (99+3+1, adding some extra,
+** 110).
+*/
+#if !defined(L_MAXLENNUM)
+#define L_MAXLENNUMMIN	cast_int(128 * sizeof(void*))
+#define L_MAXLENNUM  (((110 + l_floatatt(MAX_10_EXP)) > L_MAXLENNUMMIN)  \
+                     ? (110 + l_floatatt(MAX_10_EXP)) : L_MAXLENNUMMIN)
+#endif
 
 
 /*
