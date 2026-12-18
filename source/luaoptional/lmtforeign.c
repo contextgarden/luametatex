@@ -279,8 +279,9 @@ static ffi_type *foreign_typecodes[] = {
     &foreign_state.ffi_type_int8,    &foreign_state.ffi_type_uint8,
     &foreign_state.ffi_type_int16,   &foreign_state.ffi_type_uint16,
     &foreign_state.ffi_type_int32,   &foreign_state.ffi_type_uint32,
-    &foreign_state.ffi_type_int64,   &foreign_state.ffi_type_uint64,
-    &foreign_state.ffi_type_int64,   &foreign_state.ffi_type_uint64,
+    /*tex long/ulong: 8 bytes on LP64, 4 bytes on LLP64 (Windows) */
+    (sizeof(long) == 8 ? &foreign_state.ffi_type_int64  : &foreign_state.ffi_type_int32),
+    (sizeof(long) == 8 ? &foreign_state.ffi_type_uint64 : &foreign_state.ffi_type_uint32),
     &foreign_state.ffi_type_float,   &foreign_state.ffi_type_double,
     &foreign_state.ffi_type_size_t,
     &foreign_state.ffi_type_pointer, /* string */
@@ -581,6 +582,8 @@ static int foreignlib_library_register(lua_State *L)
                         /* 1:library 2:specification -2:name -1:registry */
                         foreign_function *function = (foreign_function *) lua_newuserdatauv(L, sizeof(foreign_function), 2);
                         if (function) {
+                            /*tex Zero first so that the finalizer never sees garbage on an error path. */
+                            memset(function, 0, sizeof(foreign_function));
                             /* 1:library 2:specification -3:name -2:registry -1:function */
                             lua_pushvalue(L, -3);
                             /* 1:library 2:specification -4:name -3:registry -2:function -1:name */
@@ -707,7 +710,8 @@ static int foreignlib_library_registered(lua_State *L)
                     lua_pushvalue(L, -2);
                     lua_rawset(L, -4);
                 }
-                lua_pop(L, 1);
+                /*tex Remove the registry so that the copy on top is returned, not the registry itself. */
+                lua_remove(L, -2);
                 return 1;
             }
         }
@@ -938,7 +942,11 @@ static int foreignlib_function_call(lua_State *L)
     }
     lmt_memory_free(arguments);
     if (luacall) {
-        lua_call(L, nofreturnvalues, 1);
+        if (lua_pcall(L, nofreturnvalues, 1, 0)) {
+            tex_formatted_warning("foreign", "finalizer failed: %s", lua_tostring(L, -1));
+            lua_pop(L, 1);
+            return 0;
+        }
         return 1;
     } else {
         return nofreturnvalues;
@@ -968,6 +976,7 @@ static int foreignlib_newbuffer(lua_State *L)
 {
     size_t           size    = lmt_tosizet(L, 1);
     foreign_pointer *pointer = (foreign_pointer *) lua_newuserdatauv(L, sizeof(foreign_pointer), 0);
+    memset(pointer, 0, sizeof(foreign_pointer));
     luaL_getmetatable(L, FOREIGN_METATABLE_POINTER);
     lua_setmetatable(L, -2);
     pointer->ptr   = size > 0 ? lmt_memory_malloc(size) : NULL;

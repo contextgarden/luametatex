@@ -8,7 +8,10 @@
 # include "lmtoptional.h"
 
 # define lzo_output_length(n)  (n + (n/16) + 64 + 3)
-# define lzo_size_of_mem       (16384L * sizeof(unsigned char) * 2) /* or 4 ? */
+/*tex LZO1X_MEM_COMPRESS is 16384 * sizeof(lzo_bytep); lzo_bytep is a pointer, so 8 bytes on 64 bit. */
+# define lzo_size_of_mem       (16384L * sizeof(void *))
+/*tex A sane upper bound for a decompression target requested from \LUA. */
+# define lzo_max_targetsize    ((size_t) 1 << 30)
 
 # define LZO_E_OK 0
 
@@ -37,7 +40,7 @@ static int lzolib_compress(lua_State *L)
     if (lzolib_state.initialized) {
         size_t      sourcesize = 0;
         const char *source     = luaL_checklstring(L, 1, &sourcesize);
-        if (source) {
+        {
             char        *wrkmem     = lmt_memory_malloc(lzo_size_of_mem);
             if (wrkmem) {
                 size_t       targetsize = lzo_output_length(sourcesize) + 100;
@@ -62,8 +65,11 @@ static int lzolib_decompresssize(lua_State *L)
         size_t      sourcesize = 0;
         const char *source     = luaL_checklstring(L, 1, &sourcesize);
         lua_Integer wanted = luaL_checkinteger(L, 2);
-        if (source && wanted > 0) {
+        if (wanted > 0) {
             size_t       targetsize = (size_t) wanted;
+            if (targetsize > lzo_max_targetsize) {
+                targetsize = lzo_max_targetsize;
+            }
             luaL_Buffer  buffer;
             char        *target = luaL_buffinitsize(L, &buffer, targetsize);
             int         result  = lzolib_state.lzo1x_decompress_safe(source, sourcesize, target, &targetsize, NULL);

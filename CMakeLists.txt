@@ -548,7 +548,6 @@ endif()
 include(cmake/utilities.cmake)
 include(cmake/tex.cmake)
 include(cmake/lua.cmake)
-option(LMT_MP_SPLIT "Build the MetaPost library from the split source/mp/mp* files instead of source/mp/" ON)
 include(cmake/mp.cmake)
 
 include(cmake/luarest.cmake)

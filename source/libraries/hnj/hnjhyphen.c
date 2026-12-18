@@ -89,10 +89,13 @@ static unsigned char *hnj_strdup(const unsigned char *s)
 
 */
 
-static char *combine_patterns(char *expr, const char *subexpr)
+static char *hnj_combine_patterns(char *expr, const char *subexpr)
 {
     size_t l1 = strlen(expr);
     size_t l2 = strlen(subexpr);
+    if (l2 > l1) {
+        return expr; /*tex should not happen, but do not underflow */
+    }
     size_t off = l1 - l2;
     for (unsigned j = 0; j < l2; j++) {
         if (expr[off + j] < subexpr[j]) {
@@ -104,7 +107,7 @@ static char *combine_patterns(char *expr, const char *subexpr)
 
 /*tex Some original code: */
 
-static hjn_hashiterator *new_hashiterator(hjn_hashtable *h)
+static hjn_hashiterator *hnj_new_hashiterator(hjn_hashtable *h)
 {
     hjn_hashiterator *i = hnj_malloc(sizeof(hjn_hashiterator));
     i->e = h->entries;
@@ -113,7 +116,7 @@ static hjn_hashiterator *new_hashiterator(hjn_hashtable *h)
     return i;
 }
 
-static int nexthashstealpattern(hjn_hashiterator *i, unsigned char **word, char **pattern)
+static int hnj_nexthashstealpattern(hjn_hashiterator *i, unsigned char **word, char **pattern)
 {
     while (i->cur == NULL) {
         if (i->ndx >= HNJ_HASH_SIZE - 1) {
@@ -129,7 +132,7 @@ static int nexthashstealpattern(hjn_hashiterator *i, unsigned char **word, char 
     return 1;
 }
 
-static int nexthash(hjn_hashiterator *i, unsigned char **word)
+static int hnj_nexthash(hjn_hashiterator *i, unsigned char **word)
 {
     while (! i->cur) {
         if (i->ndx >= HNJ_HASH_SIZE - 1) {
@@ -143,7 +146,7 @@ static int nexthash(hjn_hashiterator *i, unsigned char **word)
     return 1;
 }
 
-static int eachhash(hjn_hashiterator *i, unsigned char **word, char **pattern)
+static int hnj_eachhash(hjn_hashiterator *i, unsigned char **word, char **pattern)
 {
     while (! i->cur) {
         if (i->ndx >= HNJ_HASH_SIZE - 1) {
@@ -158,12 +161,12 @@ static int eachhash(hjn_hashiterator *i, unsigned char **word, char **pattern)
     return 1;
 }
 
-static void delete_hashiterator(hjn_hashiterator *i)
+static void hnj_delete_hashiterator(hjn_hashiterator *i)
 {
     hnj_free(i);
 }
 
-/*tex A |char*| hash function from ASU: */
+/*tex A |char*| hash function (djb2a): */
 
 /*
 
@@ -209,7 +212,7 @@ static unsigned int hnj_string_hash(const unsigned char *s)
 
 */
 
-static unsigned int string_hash(const unsigned char *s) // djb2a
+static unsigned int hnj_string_hash(const unsigned char *s) // djb2a
 {
     unsigned int h = 5381;
     while (*s) {
@@ -220,9 +223,9 @@ static unsigned int string_hash(const unsigned char *s) // djb2a
 
 /*tex This assumes that key is not already present! */
 
-static void state_insert(hjn_hashtable *hashtab, unsigned char *key, int state)
+static void hnj_state_insert(hjn_hashtable *hashtab, unsigned char *key, int state)
 {
-    int i = (int) (string_hash(key) % HNJ_HASH_SIZE);
+    int i = (int) (hnj_string_hash(key) % HNJ_HASH_SIZE);
     hjn_hashentry* e = hnj_malloc(sizeof(hjn_hashentry));
     *e = (hjn_hashentry) {
         .next    = hashtab->entries[i],
@@ -234,10 +237,10 @@ static void state_insert(hjn_hashtable *hashtab, unsigned char *key, int state)
 
 /*tex This also assumes that key is not already present! */
 
-static void insert_pattern(hjn_hashtable *hashtab, unsigned char *key, char *hyppat, int trace)
+static void hnj_insert_pattern(hjn_hashtable *hashtab, unsigned char *key, char *hyppat, int trace)
 {
     hjn_hashentry *e;
-    int i = (int) (string_hash(key) % HNJ_HASH_SIZE);
+    int i = (int) (hnj_string_hash(key) % HNJ_HASH_SIZE);
     for (e = hashtab->entries[i]; e; e = e->next) {
         if (strcmp((char *) e->key, (char *) key) == 0) {
             if (e->u.hyppat) {
@@ -262,9 +265,9 @@ static void insert_pattern(hjn_hashtable *hashtab, unsigned char *key, char *hyp
 
 /*tex We return |state| if found, otherwise |-1|. */
 
-static int state_lookup(hjn_hashtable *hashtab, const unsigned char *key)
+static int hnj_state_lookup(hjn_hashtable *hashtab, const unsigned char *key)
 {
-    int i = (int) (string_hash(key) % HNJ_HASH_SIZE);
+    int i = (int) (hnj_string_hash(key) % HNJ_HASH_SIZE);
     for (hjn_hashentry *e = hashtab->entries[i]; e; e = e->next) {
         if (! strcmp((const char *) key, (const char *) e->key)) {
             return e->u.state;
@@ -275,13 +278,16 @@ static int state_lookup(hjn_hashtable *hashtab, const unsigned char *key)
 
 /*tex We return |state| if found, otherwise |-1|. The 256 should be enough. */
 
-static char *lookup_pattern(hjn_hashtable * hashtab, const unsigned char *chars, int l)
+static char *hnj_lookup_pattern(hjn_hashtable * hashtab, const unsigned char *chars, int l)
 {
     int i;
-    unsigned char key[256];
+    unsigned char key[HNJ_MAX_CHARS];
+    if (l < 0 || l > HNJ_MAX_CHARS - 1) {
+        return NULL;
+    }
     strncpy((char *) key, (const char *) chars, (size_t) l);
     key[l] = 0;
-    i = (int) (string_hash(key) % HNJ_HASH_SIZE);
+    i = (int) (hnj_string_hash(key) % HNJ_HASH_SIZE);
     for (hjn_hashentry *e = hashtab->entries[i]; e; e = e->next) {
         if (! strcmp((char *) key, (char *) e->key)) {
             return e->u.hyppat;
@@ -294,11 +300,11 @@ static char *lookup_pattern(hjn_hashtable * hashtab, const unsigned char *chars,
 
 static int hnj_get_state(hjn_dictionary *dict, const unsigned char *str, int *state_num)
 {
-    *state_num = state_lookup(dict->state_num, str);
+    *state_num = hnj_state_lookup(dict->state_num, str);
     if (*state_num >= 0) {
         return *state_num;
     } else {
-        state_insert(dict->state_num, hnj_strdup(str), dict->num_states);
+        hnj_state_insert(dict->state_num, hnj_strdup(str), dict->num_states);
         /*tex The predicate is true if |dict->num_states| is a power of two: */
         if (! (dict->num_states & (dict->num_states - 1))) {
             dict->states = hnj_realloc(dict->states, (int) ((dict->num_states << 1) * (int) sizeof(hjn_state)));
@@ -350,7 +356,7 @@ static void hnj_add_trans(hjn_dictionary *dict, int state1, int state2, int chr)
         dict->states[state1].trans[num_trans].new_state = state2;
         dict->states[state1].num_trans++;
     } else {
-        tex_normal_error("hyphenation","a nul character is not permited");
+        tex_normal_error("hyphenation", "a nul character is not permitted");
     }
 }
 
@@ -364,7 +370,7 @@ static void hnj_add_trans(hjn_dictionary *dict, int state1, int state2, int chr)
 /* define tex_isspace(c) (c == ' ' || c == '\t') */
 #  define tex_isspace(c) (c == ' ')
 
-static const unsigned char *next_pattern(size_t* length, const unsigned char** buf)
+static const unsigned char *hnj_next_pattern(size_t* length, const unsigned char** buf)
 {
     const unsigned char *here, *rover = *buf;
     while (*rover && tex_isspace(*rover)) {
@@ -485,8 +491,8 @@ unsigned char *hnj_dictionary_tostring(hjn_dictionary *dict)
         char *pattern;
         unsigned char *buf = hnj_malloc(dict->pat_length);
         unsigned char *cur = buf;
-        hjn_hashiterator *v = new_hashiterator(dict->patterns);
-        while (eachhash(v, &word, &pattern)) {
+        hjn_hashiterator *v = hnj_new_hashiterator(dict->patterns);
+        while (hnj_eachhash(v, &word, &pattern)) {
             int i = 0;
             int e = 0;
             while (word[e + i]) {
@@ -503,7 +509,7 @@ unsigned char *hnj_dictionary_tostring(hjn_dictionary *dict)
             }
             *cur++ = ' ';
         }
-        delete_hashiterator(v);
+        hnj_delete_hashiterator(v);
         *cur = 0;
         return buf;
     } else {
@@ -540,8 +546,7 @@ void hnj_dictionary_load(hjn_dictionary *dict, const unsigned char *f, int trace
     char *pattern;
     size_t l = 0;
     const unsigned char *format;
-    const unsigned char *begin = f;
-    while ((format = next_pattern(&l, &f)) != NULL) {
+    while ((format = hnj_next_pattern(&l, &f)) != NULL) {
         if (l > 0 && l < 255) {
             int i, j, e1;
             for (i = 0, j = 0, e1 = 0; (unsigned) i < l; i++) {
@@ -574,17 +579,17 @@ void hnj_dictionary_load(hjn_dictionary *dict, const unsigned char *f, int trace
                 }
                 pat[e1 + j] = 0;
                 org[j + 1] = 0;
-                insert_pattern(dict->patterns, pat, org, trace);
+                hnj_insert_pattern(dict->patterns, pat, org, trace);
+                /*tex Exact serialized size: word bytes + pattern digits + one space. */
+                dict->pat_length += (int) (strlen((char *) pat) + strlen(org) + 1);
             }
         } else {
            tex_normal_warning("hyphenation", "a pattern of more than 254 bytes is ignored");
         }
     }
-    /*tex We add 2 bytes for spurious spaces. */
-    dict->pat_length += (int) ((f - begin) + 2);
     init_hash(&dict->merged);
-    v = new_hashiterator(dict->patterns);
-    while (nexthash(v, &word)) {
+    v = hnj_new_hashiterator(dict->patterns);
+    while (hnj_nexthash(v, &word)) {
         int wordsize = (int) strlen((char *) word);
         for (int l1 = 1; l1 <= wordsize; l1++) {
             if (is_utf8_follow(word[l1])) {
@@ -595,9 +600,9 @@ void hnj_dictionary_load(hjn_dictionary *dict, const unsigned char *f, int trace
                     if (is_utf8_follow(word[i1])) {
                         /*tex Do not start halfway an utf8 sequence. */
                     } else {
-                        char *subpat_pat = lookup_pattern(dict->patterns, word + i1, j1);
+                        char *subpat_pat = hnj_lookup_pattern(dict->patterns, word + i1, j1);
                         if (subpat_pat) {
-                            char *newpat_pat = lookup_pattern(dict->merged, word, l1);
+                            char *newpat_pat = hnj_lookup_pattern(dict->merged, word, l1);
                             if (! newpat_pat) {
                                 char *neworg;
                                 unsigned char *newword = (unsigned char *) hnj_malloc(l1 + 1);
@@ -612,9 +617,9 @@ void hnj_dictionary_load(hjn_dictionary *dict, const unsigned char *f, int trace
                                 neworg = hnj_malloc(l1 + 2 - e1);
                                 /*tex Fill with right amount of zeros: */
                                 sprintf(neworg, "%0*d", l1 + 1 - e1, 0);
-                                insert_pattern(dict->merged, newword, combine_patterns(neworg, subpat_pat), trace);
+                                hnj_insert_pattern(dict->merged, newword, hnj_combine_patterns(neworg, subpat_pat), trace);
                             } else {
-                                combine_patterns(newpat_pat, subpat_pat);
+                                hnj_combine_patterns(newpat_pat, subpat_pat);
                             }
                         }
                     }
@@ -622,11 +627,11 @@ void hnj_dictionary_load(hjn_dictionary *dict, const unsigned char *f, int trace
             }
         }
     }
-    delete_hashiterator(v);
+    hnj_delete_hashiterator(v);
     init_hash(&dict->state_num);
-    state_insert(dict->state_num, hnj_strdup((const unsigned char *) ""), 0);
-    v = new_hashiterator(dict->merged);
-    while (nexthashstealpattern(v, &word, &pattern)) {
+    hnj_state_insert(dict->state_num, hnj_strdup((const unsigned char *) ""), 0);
+    v = hnj_new_hashiterator(dict->merged);
+    while (hnj_nexthashstealpattern(v, &word, &pattern)) {
         static unsigned char mask[] = { 0x3F, 0x1F, 0xF, 0x7 };
         int j1 = (int) strlen((char *) word);
         state_num = hnj_get_state(dict, word, &found);
@@ -639,9 +644,11 @@ void hnj_dictionary_load(hjn_dictionary *dict, const unsigned char *f, int trace
             if (ch >= 0x80) { /* why not is_utf8_follow(ch) here */
                 int m;
                 int i1 = 1;
-                while (is_utf8_follow(word[j1 - i1])) {
+                while (i1 <= j1 && i1 < 4 && is_utf8_follow(word[j1 - i1])) {
                     i1++;
                 }
+                if (i1 > j1) { i1 = j1; } /*tex malformed: never read before the word start */
+                if (i1 > 3)  { i1 = 3;  } /*tex mask[] has four entries */
                 ch = word[j1 - i1] & mask[i1];
                 m = j1 - i1;
                 while (i1--) {
@@ -654,7 +661,7 @@ void hnj_dictionary_load(hjn_dictionary *dict, const unsigned char *f, int trace
             hnj_add_trans(dict, state_num, last_state, ch);
         }
     }
-    delete_hashiterator(v);
+    hnj_delete_hashiterator(v);
     clear_pattern_hash(&dict->merged);
     /*tex Put in the fallback states. */
     for (int i = 0; i < HNJ_HASH_SIZE; i++) {
@@ -662,7 +669,7 @@ void hnj_dictionary_load(hjn_dictionary *dict, const unsigned char *f, int trace
             /*tex Do not do |state == 0| otherwise things get confused. */
             if (e->u.state) {
                 for (int j = 1; 1; j++) {
-                    state_num = state_lookup(dict->state_num, e->key + j);
+                    state_num = hnj_state_lookup(dict->state_num, e->key + j);
                     if (state_num >= 0) {
                         break;
                     }

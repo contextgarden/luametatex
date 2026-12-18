@@ -1,7 +1,7 @@
 /*
     This small C package is made of an independent set of routines dedicated to manipulating AVL
     trees (files avl.c, avl.h), and of an extension module for Python that builds upon it (file
-    avlmodule.c). Unlike collectionsmodule.c, the latter file contains only Python bindings: it
+    the LuaMetaTeX avl module). Unlike the LuaMetaTeX avl module, the latter file contains only Python bindings: it
     adds nothing to the underlying implementation.
 
     license: this package, pyavl, is donated to the public domain
@@ -113,7 +113,7 @@ typedef struct ptr_handler {
     int        padding;
 } ptr_handler;
 
-static void clear_node(avl_node *a)
+static void avl_aux_clear_node(avl_node *a)
 {
     sub_left(a) = NULL;
     sub_right(a) = NULL;
@@ -121,9 +121,9 @@ static void clear_node(avl_node *a)
     rbal(a) = 4u;
 }
 
-/* Called by 'avl_ins', 'avl_dup', 'node_slice'. */
+/* Called by 'avl_ins', 'avl_dup', 'avl_aux_node_slice'. */
 
-static avl_node *new_node(void *item, avl_node *up, avl_tree t)
+static avl_node *avl_aux_new_node(void *item, avl_node *up, avl_tree t)
 {
     avl_node *a = (*t->alloc)(sizeof(avl_node));
     if (a) {
@@ -138,7 +138,7 @@ static avl_node *new_node(void *item, avl_node *up, avl_tree t)
     return a;
 }
 
-static void free_node(avl_node *a, avl_tree t)
+static void avl_aux_free_node(avl_node *a, avl_tree t)
 {
     a->item = (*t->dispose)(a->item);
     (*t->dealloc)(a);
@@ -146,9 +146,9 @@ static void free_node(avl_node *a, avl_tree t)
 
 /* Function to detach node [a] from tree [t]  (compiler will inline if needed). */
 
-static void detach_node(avl_node *a, avl_tree t, struct ptr_handler *h)
+static void avl_aux_detach_node(avl_node *a, avl_tree t, struct ptr_handler *h)
 {
-    clear_node(a);
+    avl_aux_clear_node(a);
     do {
         if (! h) {
             /* nothing */
@@ -158,7 +158,7 @@ static void detach_node(avl_node *a, avl_tree t, struct ptr_handler *h)
         } else if (h->whichop == OP_BACKUP) {
             h->ptr = (*t->copy)(a->item);
         }
-        free_node(a, t);
+        avl_aux_free_node(a, t);
     } while (0);
     t->count--;
 }
@@ -174,6 +174,8 @@ avl_tree avl_create (
     void                  *param
 )
 {
+    if (! alloc)   { alloc   = malloc; }
+    if (! dealloc) { dealloc = free;   }
     avl_tree t = (*alloc)(sizeof(struct avl_tree_));
     if (t) {
         t->root = NULL;
@@ -192,7 +194,7 @@ avl_tree avl_create (
 
 /* Empty the tree using rotations. */
 
-static void node_empty(avl_tree t)
+static void avl_aux_node_empty(avl_tree t)
 {
     avl_node *a, *p;
     for (a = t->root; a != NULL;) {
@@ -209,13 +211,13 @@ static void node_empty(avl_tree t)
             }
             a = sub_right(p);
         }
-        free_node(p, t);
+        avl_aux_free_node(p, t);
         t->count--;
     }
     t->root = NULL;
 }
 
-/* [t] is an existing tree handle; this function invokes node_empty(). */
+/* [t] is an existing tree handle; this function invokes avl_aux_node_empty(). */
 
 void avl_reset (
     avl_tree              t,
@@ -227,7 +229,7 @@ void avl_reset (
 )
 {
     if (t) {
-        node_empty(t);
+        avl_aux_node_empty(t);
         t->compare = compare;
         t->copy = copy;
         t->dispose = dispose;
@@ -239,7 +241,7 @@ void avl_reset (
 void avl_empty(avl_tree t)
 {
     if (t) {
-        node_empty(t);
+        avl_aux_node_empty(t);
     }
 }
 
@@ -248,7 +250,7 @@ void avl_empty(avl_tree t)
 void avl_destroy(avl_tree t)
 {
     if (t) {
-        node_empty(t);
+        avl_aux_node_empty(t);
         (*t->dealloc)(t);
     }
 }
@@ -264,14 +266,14 @@ avl_tree avl_dup(avl_tree t, void *param)
             } else {
                 avl_node *a, *c, *s;
                 a = t->root;
-                tt->root = c = new_node(get_item(a), NULL, t);
+                tt->root = c = avl_aux_new_node(get_item(a), NULL, t);
                 if (c) {
                     sub_right(c) = NULL;
                     rbal(c) = rbal(a);
                     while (1) {
                         while (sub_left(a) != NULL) {
                             a = sub_left(a);
-                            sub_left(c) = s = new_node(get_item(a), NULL, t);
+                            sub_left(c) = s = avl_aux_new_node(get_item(a), NULL, t);
                             if (s) {
                                 s->up = c;
                                 sub_right(s) = c;
@@ -297,7 +299,7 @@ avl_tree avl_dup(avl_tree t, void *param)
                             while (s != sub_left(a));
                         }
                         a = sub_right(a);
-                        s = new_node(get_item(a), NULL, t);
+                        s = avl_aux_new_node(get_item(a), NULL, t);
                         if (s) {
                             sub_right(s) = sub_right(c);
                             sub_right(c) = s;
@@ -319,7 +321,7 @@ avl_tree avl_dup(avl_tree t, void *param)
                             break;
                         }
                     }
-                    node_empty(tt);
+                    avl_aux_node_empty(tt);
                   abort:
                     (*t->dealloc)(tt);
                     AVL_SHOW_ERROR("%s\n", "couldn't allocate node in avl_dup()");
@@ -345,7 +347,7 @@ avl_size_t avl_size(avl_tree t)
     return t == NULL ? 0 : t->count;
 }
 
-static int depth(avl_node *a)
+static int avl_aux_depth(avl_node *a)
 {
     int h = AVL_MIN_DEPTH;
     for (; a != NULL; ++h) {
@@ -354,7 +356,7 @@ static int depth(avl_node *a)
     return h;
 }
 
-static inline avl_node *node_first(avl_node *a)
+static inline avl_node *avl_aux_node_first(avl_node *a)
 {
     while (sub_left(a)) {
         a = sub_left(a);
@@ -362,7 +364,7 @@ static inline avl_node *node_first(avl_node *a)
     return a;
 }
 
-static inline avl_node *node_last(avl_node *a)
+static inline avl_node *avl_aux_node_last(avl_node *a)
 {
     while (sub_right(a)) {
         a = sub_right(a);
@@ -372,10 +374,10 @@ static inline avl_node *node_last(avl_node *a)
 
 /* [a] : non-null */
 
-static avl_node *node_next(avl_node *a)
+static avl_node *avl_aux_node_next(avl_node *a)
 {
     if (sub_right(a)) {
-        return node_first (sub_right(a));
+        return avl_aux_node_first (sub_right(a));
     } else {
         avl_node *p;
         do {
@@ -388,10 +390,10 @@ static avl_node *node_next(avl_node *a)
 
 /* [a] : non-null */
 
-static avl_node *node_prev(avl_node *a)
+static avl_node *avl_aux_node_prev(avl_node *a)
 {
     if (sub_left(a)) {
-        return node_last (sub_left(a));
+        return avl_aux_node_last (sub_left(a));
     } else {
         avl_node *p;
         do {
@@ -402,7 +404,7 @@ static avl_node *node_prev(avl_node *a)
     }
 }
 
-static avl_node *node_find(const void *item, avl_tree t)
+static avl_node *avl_aux_node_find(const void *item, avl_tree t)
 {
     avl_node *a = t->root;
     avl_compare_func cmp = t->compare;
@@ -419,7 +421,7 @@ static avl_node *node_find(const void *item, avl_tree t)
     return a;
 }
 
-static avl_size_t get_index(avl_node *a)
+static avl_size_t avl_aux_get_index(avl_node *a)
 {
     avl_size_t n = get_rank(a);
     avl_node *p;
@@ -434,15 +436,15 @@ static avl_size_t get_index(avl_node *a)
 
 /* Find item by index. */
 
-static avl_node *node_find_index(avl_size_t idx, avl_tree t)
+static avl_node *avl_aux_node_find_index(avl_size_t idx, avl_tree t)
 {
     avl_node *a = t->root;
     if (idx == 0 || idx > t->count) {
         return NULL;
     } else if (idx == 1) {
-        return node_first(a);
+        return avl_aux_node_first(a);
     } else if (idx == t->count) {
-        return node_last(a);
+        return avl_aux_node_last(a);
     } else {
         int c;
         while ((c = (int) (idx - get_rank(a))) != 0) {
@@ -459,7 +461,7 @@ static avl_node *node_find_index(avl_size_t idx, avl_tree t)
 
 /* Rebalance starting from node [a] where a->sub[d_] is deeper post-insertion. */
 
-static avl_code_t rebalance_ins(avl_node *a, int dir, avl_tree t)
+static avl_code_t avl_aux_rebalance_ins(avl_node *a, int dir, avl_tree t)
 {
     if (a) {
         avl_node *p;
@@ -600,7 +602,7 @@ static avl_code_t rebalance_ins(avl_node *a, int dir, avl_tree t)
 
 /* detach [p] : non-null; only the linkage is tweaked */
 
-static avl_code_t rebalance_del(avl_node *p, avl_tree t, void **backup)
+static avl_code_t avl_aux_rebalance_del(avl_node *p, avl_tree t, void **backup)
 {
     rbal_t bal;
     int dir = 0;
@@ -638,7 +640,7 @@ static avl_code_t rebalance_del(avl_node *p, avl_tree t, void **backup)
     if (backup) {
         *backup = (*t->copy)(p->item);
     }
-    detach_node(p, t, NULL);
+    avl_aux_detach_node(p, t, NULL);
     /* Start backtracking : subtree of [a] in direction [dir] is less deep */
     for (;; a = (*r)->up) {
         if (a == NULL) {
@@ -811,7 +813,7 @@ static avl_code_t rebalance_del(avl_node *p, avl_tree t, void **backup)
 void *avl_first(avl_tree t)
 {
     if (t && t->root) {
-        return get_item(node_first(t->root));
+        return get_item(avl_aux_node_first(t->root));
     } else {
         return NULL;
     }
@@ -820,7 +822,7 @@ void *avl_first(avl_tree t)
 void *avl_last(avl_tree t)
 {
     if (t && t->root) {
-        return get_item(node_last(t->root));
+        return get_item(avl_aux_node_last(t->root));
     } else {
         return NULL;
     }
@@ -829,7 +831,7 @@ void *avl_last(avl_tree t)
 void *avl_find(const void *item, avl_tree t)
 {
     if (t) {
-        avl_node *a = node_find(item, t);
+        avl_node *a = avl_aux_node_find(item, t);
         return a ? get_item(a) : NULL;
     } else {
         return NULL;
@@ -870,6 +872,8 @@ avl_size_t avl_index(const void *item, avl_tree t)
 
 avl_code_t avl_span(const void *lo_item, const void *hi_item, avl_tree t, avl_size_t *lo_idx, avl_size_t *hi_idx)
 {
+    if (lo_idx) { *lo_idx = 0; }
+    if (hi_idx) { *hi_idx = 0; }
     if (t) {
         *lo_idx = t->count + 1;
         *hi_idx = 0;
@@ -961,7 +965,7 @@ void *avl_find_atmost(const void *item, avl_tree t)
 void *avl_find_index(avl_size_t idx, avl_tree t)
 {
     if (t) {
-        avl_node *a = node_find_index(idx, t);
+        avl_node *a = avl_aux_node_find_index(idx, t);
         return a ? get_item(a) : NULL;
     } else {
         return NULL;
@@ -982,10 +986,10 @@ avl_code_t avl_ins(void *item, avl_tree t, avl_bool_t allow_duplicates)
             if (!dir && !allow_duplicates)
                 return 0;
         }
-        *r = new_node(item, a, t);
+        *r = avl_aux_new_node(item, a, t);
         if (*r) {
             t->count++;
-            return rebalance_ins(a, dir, t);
+            return avl_aux_rebalance_ins(a, dir, t);
         } else {
             return -1;
         }
@@ -997,9 +1001,9 @@ avl_code_t avl_ins(void *item, avl_tree t, avl_bool_t allow_duplicates)
 avl_code_t avl_del(void *item, avl_tree t, void **backup)
 {
     if (t && t->root) {
-        avl_node *a = node_find(item, t);
+        avl_node *a = avl_aux_node_find(item, t);
         if (a) {
-            return rebalance_del(a, t, backup);
+            return avl_aux_rebalance_del(a, t, backup);
         } else {
             return 0;
         }
@@ -1010,10 +1014,10 @@ avl_code_t avl_del(void *item, avl_tree t, void **backup)
 
 /* Helper function. */
 
-static avl_code_t node_del_first(avl_tree t, struct ptr_handler *h)
+static avl_code_t avl_aux_node_del_first(avl_tree t, struct ptr_handler *h)
 {
     avl_node *c;
-    avl_node *p = node_first (t->root);
+    avl_node *p = avl_aux_node_first (t->root);
     avl_node *a = p->up;
     if (sub_right(p)) {
         sub_right(p)->up = a;
@@ -1023,7 +1027,7 @@ static avl_code_t node_del_first(avl_tree t, struct ptr_handler *h)
     } else {
         sub_left(a) = sub_right(p);
     }
-    detach_node (p, t, h);
+    avl_aux_detach_node (p, t, h);
     /* Start backtracking : subtree of [a] in direction [0] is less deep */
     for (;; a = c) {
         if (a) {
@@ -1117,11 +1121,11 @@ static avl_code_t node_del_first(avl_tree t, struct ptr_handler *h)
 
 /* helper function */
 
-static avl_code_t node_del_last(avl_tree t, struct ptr_handler *h)
+static avl_code_t avl_aux_node_del_last(avl_tree t, struct ptr_handler *h)
 {
 
     avl_node *c;
-    avl_node *p = node_last (t->root);
+    avl_node *p = avl_aux_node_last (t->root);
     avl_node *a = p->up;
     if (sub_left(p)) {
         sub_left(p)->up = a;
@@ -1131,7 +1135,7 @@ static avl_code_t node_del_last(avl_tree t, struct ptr_handler *h)
     } else {
         t->root = sub_left(p);
     }
-    detach_node(p, t, h);
+    avl_aux_detach_node(p, t, h);
     /* Start backtracking : subtree of [a] in direction [1] is less deep */
     for (;; a = c) {
         if (a) {
@@ -1218,7 +1222,7 @@ static avl_code_t node_del_last(avl_tree t, struct ptr_handler *h)
 
 /* [p] is juncture node(zeroed out), [n] is rank of [p] in resulting tree, [delta] = depth_1 - depth_0 */
 
-static avl_code_t join_left(avl_node *p, avl_node **r0, avl_node *r1, int delta, int n)
+static avl_code_t avl_aux_join_left(avl_node *p, avl_node **r0, avl_node *r1, int delta, int n)
 {
     avl_node *a = NULL;
     avl_node **r = r0;
@@ -1322,7 +1326,7 @@ static avl_code_t join_left(avl_node *p, avl_node **r0, avl_node *r1, int delta,
 
 /* [p] is juncture node and [n] is rank of [p] in resulting tree. */
 
-static avl_code_t join_right(avl_node *p, avl_node *r0, avl_node **r1, int delta, int n)
+static avl_code_t avl_aux_join_right(avl_node *p, avl_node *r0, avl_node **r1, int delta, int n)
 {
     avl_node *a = NULL;
     avl_node **r = r1;
@@ -1430,10 +1434,10 @@ avl_code_t avl_del_first(avl_tree t, void **backup)
         avl_code_t rv;
         if (backup) {
             ptr_handler h = { NULL, OP_BACKUP, 0 };
-            rv = node_del_first(t, &h);
+            rv = avl_aux_node_del_first(t, &h);
             *backup = h.ptr;
         } else {
-            rv = node_del_first(t, NULL);
+            rv = avl_aux_node_del_first(t, NULL);
         }
         return rv;
     } else {
@@ -1445,10 +1449,10 @@ avl_code_t avl_del_last(avl_tree t, void **backup)
 {
     if (t && t->root) {
         if (backup == NULL) {
-            return node_del_last(t, NULL);
+            return avl_aux_node_del_last(t, NULL);
         } else {
             ptr_handler h = { NULL, OP_BACKUP, 0 };
-            avl_code_t rv = node_del_last(t, &h);
+            avl_code_t rv = avl_aux_node_del_last(t, &h);
             *backup = h.ptr;
             return rv;
         }
@@ -1462,19 +1466,19 @@ avl_code_t avl_ins_index(void *item, avl_size_t idx, avl_tree t)
     if (idx == 0 || t == NULL || idx > t->count + 1) {
         return 0;
     } else {
-        avl_node *p = new_node(item, NULL, t);
+        avl_node *p = avl_aux_new_node(item, NULL, t);
         if (p) {
             t->count++;
             /* Note: 'attach_node' macro increments t->count */
             if (idx == 1) {
-                return join_right(p, (avl_node *) NULL, &t->root, /*delta= */ 0, 1);
+                return avl_aux_join_right(p, (avl_node *) NULL, &t->root, /*delta= */ 0, 1);
             } else if (idx == t->count) {
-                return join_left(p, &t->root, (avl_node *) NULL, /*delta= */ 0, (int) t->count);
+                return avl_aux_join_left(p, &t->root, (avl_node *) NULL, /*delta= */ 0, (int) t->count);
             } else {
-                avl_node *a = node_find_index(idx - 1, t);
+                avl_node *a = avl_aux_node_find_index(idx - 1, t);
                 int dir;
                 if (sub_right(a)) {
-                    a = node_first(sub_right(a));
+                    a = avl_aux_node_first(sub_right(a));
                     sub_left(a) = p;
                     dir = 0;
                 } else {
@@ -1482,7 +1486,7 @@ avl_code_t avl_ins_index(void *item, avl_size_t idx, avl_tree t)
                     dir = 1;
                 }
                 p->up = a;
-                return rebalance_ins(a, dir, t);
+                return avl_aux_rebalance_ins(a, dir, t);
             }
         } else {
             return -1;
@@ -1501,8 +1505,8 @@ avl_code_t avl_del_index(avl_size_t idx, avl_tree t, void **backup)
     } else if (idx == t->count) {
         return avl_del_last(t, backup);
     } else {
-        avl_node *a = node_find_index(idx, t);
-        return rebalance_del(a, t, backup);
+        avl_node *a = avl_aux_node_find_index(idx, t);
+        return avl_aux_rebalance_del(a, t, backup);
     }
 }
 
@@ -1513,18 +1517,18 @@ void avl_cat(avl_tree t0, avl_tree t1)
     if (! t0 || ! t1 ||! t1->root) {
         return;
     } else if (t0->root) {
-        int delta = depth(t1->root) - depth(t0->root);
+        int delta = avl_aux_depth(t1->root) - avl_aux_depth(t0->root);
         ptr_handler h = { NULL, OP_DETACH, 0 };
         if (delta <= 0) {
-            if (node_del_first (t1, &h) == 2) {
+            if (avl_aux_node_del_first (t1, &h) == 2) {
                 --delta;
             }
-            (void) join_left((avl_node *) h.ptr, &t0->root, t1->root, delta, (int) (t0->count + 1));
+            (void) avl_aux_join_left((avl_node *) h.ptr, &t0->root, t1->root, delta, (int) (t0->count + 1));
         } else {
-            if (node_del_last(t0, &h) == 2) {
+            if (avl_aux_node_del_last(t0, &h) == 2) {
                 ++delta;
             }
-            (void) join_right((avl_node *) h.ptr, t0->root, &t1->root, delta, (int) (t0->count + 1));
+            (void) avl_aux_join_right((avl_node *) h.ptr, t0->root, &t1->root, delta, (int) (t0->count + 1));
             t0->root = t1->root;
         }
         t1->root = NULL;
@@ -1542,7 +1546,7 @@ void avl_cat(avl_tree t0, avl_tree t1)
 
 avl_code_t avl_split(const void *item, avl_tree t, avl_tree t0, avl_tree t1)
 {
-    if (t && t->root) {
+    if (t && t0 && t1 && t->root) {
         avl_compare_func cmp = t->compare;
         avl_node *a, *p, *sn; /* sn: split node */
         int k, na, an[AVL_STACK_CAPACITY];
@@ -1556,6 +1560,9 @@ avl_code_t avl_split(const void *item, avl_tree t, avl_tree t0, avl_tree t1)
             if (d_) {
                 p = a->sub[d_ = d_ > 0];
                 if (p) {
+                    if (k >= AVL_STACK_CAPACITY) {
+                        return -2; /*tex tree too deep for the fixed stack */
+                    }
                     an[k++] = na;
                     if (d_) {
                         na -= (int) get_rank(a);
@@ -1596,7 +1603,7 @@ avl_code_t avl_split(const void *item, avl_tree t, avl_tree t0, avl_tree t1)
             if (r[1]) {
                 r[1]->up = NULL;
             }
-            ha = depth(a);
+            ha = avl_aux_depth(a);
             h[0] = ha - (is_rskew(a) ? 2 : 1);
             h[1] = ha - (is_lskew(a) ? 2 : 1);
             n[0] = get_rank(a);             /* size of r[0] plus one */
@@ -1621,9 +1628,9 @@ avl_code_t avl_split(const void *item, avl_tree t, avl_tree t0, avl_tree t1)
                         if (r[1]) {
                             r[1]->up = NULL;
                         }
-                        h[1] += (2 == join_right(a, rr, r + 1, h[1] - hh, (int) nn));
+                        h[1] += (2 == avl_aux_join_right(a, rr, r + 1, h[1] - hh, (int) nn));
                     } else {
-                        h[1] = hh + (2 == join_left(a, r + 1, sub_right(a), h[1] - hh, (int) nn));
+                        h[1] = hh + (2 == avl_aux_join_left(a, r + 1, sub_right(a), h[1] - hh, (int) nn));
                   }
             } else {
                 int hh = h[0];
@@ -1642,9 +1649,9 @@ avl_code_t avl_split(const void *item, avl_tree t, avl_tree t0, avl_tree t1)
                     if (r[0]) {
                         r[0]->up = NULL;
                     }
-                    h[0] += (2 == join_left(a, r, rr, hh - h[0], (int) nn));
+                    h[0] += (2 == avl_aux_join_left(a, r, rr, hh - h[0], (int) nn));
                 } else {
-                    h[0] = hh + (2 == join_right(a, sub_left(a), r, hh - h[0], (int) nn));
+                    h[0] = hh + (2 == avl_aux_join_right(a, sub_left(a), r, hh - h[0], (int) nn));
                 }
             }
             if (--k == 0)
@@ -1656,7 +1663,7 @@ avl_code_t avl_split(const void *item, avl_tree t, avl_tree t0, avl_tree t1)
             t1->count = n[1] - 1;
         }
         /* Detach split node */
-        detach_node(sn, t, NULL);
+        avl_aux_detach_node(sn, t, NULL);
         t->root = NULL;
         t->count = 0;
         return 1;
@@ -1697,31 +1704,31 @@ void avl_walk(avl_tree t, avl_item_func proc, void *param)
 
 /* Recursive helper for 'avl_slice'. */
 
-static int node_slice(avl_node **root, avl_node **cur, avl_tree tree, avl_size_t len)
+static int avl_aux_node_slice(avl_node **root, avl_node **cur, avl_tree tree, avl_size_t len)
 {
     avl_size_t mid = len / 2;
     if (mid == 0) {
-        if ((*root = new_node ((*cur)->item, /* parent */ NULL, tree)) == NULL) {
+        if ((*root = avl_aux_new_node ((*cur)->item, /* parent */ NULL, tree)) == NULL) {
             return -1;
         } else {
             sub_left(*root) = NULL;
             sub_right(*root) = NULL;
             rbal(*root) = 4;
-            *cur = node_next(*cur);
+            *cur = avl_aux_node_next(*cur);
             return 0;
         }
-    } else if ((*root = new_node(NULL, /* parent */ NULL, tree))) {
+    } else if ((*root = avl_aux_new_node(NULL, /* parent */ NULL, tree))) {
         avl_node *p = *root;
         int h0, h1 = -1;
         rbal(p) = (mid + 1) << 2;
-        if ((h0 = node_slice(&sub_left(p), cur, tree, mid)) < 0) {
+        if ((h0 = avl_aux_node_slice(&sub_left(p), cur, tree, mid)) < 0) {
             return -1;
         } else {
             p->item = (*tree->copy) ((*cur)->item);
             sub_left(p)->up = p;
-            *cur = node_next(*cur);
+            *cur = avl_aux_node_next(*cur);
             if (len -= mid + 1) {
-                if ((h1 = node_slice(&sub_right(p), cur, tree, len)) < 0) {
+                if ((h1 = avl_aux_node_slice(&sub_right(p), cur, tree, len)) < 0) {
                     return -1;
                 } else {
                     sub_right(p)->up = p;
@@ -1757,10 +1764,10 @@ avl_tree avl_slice(avl_tree t, avl_size_t lo_idx, avl_size_t hi_idx, void *param
             avl_tree tt = avl_create(t->compare, t->copy, t->dispose, t->alloc, t->dealloc, param);
             if (tt) {
                 if (lo_idx < hi_idx) {
-                    avl_node *cur = node_find_index(lo_idx, t);
-                    if (node_slice(&tt->root, &cur, t, tt->count = hi_idx - lo_idx) < 0) {
+                    avl_node *cur = avl_aux_node_find_index(lo_idx, t);
+                    if (avl_aux_node_slice(&tt->root, &cur, t, tt->count = hi_idx - lo_idx) < 0) {
                         AVL_SHOW_ERROR("%s\n", "couldn't allocate node in avl_slice()");
-                        node_empty(tt);
+                        avl_aux_node_empty(tt);
                         (*t->dealloc)(tt);
                         return NULL;
                     } else {
@@ -1778,11 +1785,11 @@ avl_tree avl_slice(avl_tree t, avl_size_t lo_idx, avl_size_t hi_idx, void *param
 
 /* Recursive helper for 'avl_xload'. */
 
-static int node_load(avl_node **root, avl_itersource cur, void **pres, avl_tree desc, avl_size_t len)
+static int avl_aux_node_load(avl_node **root, avl_itersource cur, void **pres, avl_tree desc, avl_size_t len)
 {
     avl_size_t mid = len / 2;
     if (mid == 0) {
-        if (0 != (*cur->f) (cur, pres) || (*root = new_node (*pres, /* parent */ NULL, desc)) == NULL) {
+        if (0 != (*cur->f) (cur, pres) || (*root = avl_aux_new_node (*pres, /* parent */ NULL, desc)) == NULL) {
             return -1;
         } else {
             sub_left(*root) = NULL;
@@ -1790,11 +1797,11 @@ static int node_load(avl_node **root, avl_itersource cur, void **pres, avl_tree 
             rbal(*root) = 4;
             return 0;
         }
-    } else if ((*root = new_node (NULL, /* parent */ NULL, desc))) {
+    } else if ((*root = avl_aux_new_node (NULL, /* parent */ NULL, desc))) {
         avl_node *p = *root;
         int h0, h1 = -1;
         rbal(p) = (mid + 1) << 2;
-        if ((h0 = node_load(&sub_left(p), cur, pres, desc, mid)) < 0) {
+        if ((h0 = avl_aux_node_load(&sub_left(p), cur, pres, desc, mid)) < 0) {
             return -1;
         } else if (0 != (*cur->f)(cur, pres)) {
             return -1;
@@ -1802,7 +1809,7 @@ static int node_load(avl_node **root, avl_itersource cur, void **pres, avl_tree 
             p->item = (*desc->copy)(*pres);
             sub_left(p)->up = p;
             if (len -= mid + 1) {
-                if ((h1 = node_load(&sub_right(p), cur, pres, desc, len)) < 0) {
+                if ((h1 = avl_aux_node_load(&sub_right(p), cur, pres, desc, len)) < 0) {
                     return -1;
                 } else {
                     sub_right(p)->up = p;
@@ -1831,9 +1838,9 @@ avl_tree avl_xload(avl_itersource src, void **pres, avl_size_t len, avl_config c
             AVL_SHOW_ERROR("%s\n", "couldn't allocate new handle in avl_xload()");
             return NULL;
         } if (len) {
-            if (node_load(&tt->root, src, pres, tt, tt->count = len) < 0) {
+            if (avl_aux_node_load(&tt->root, src, pres, tt, tt->count = len) < 0) {
                 AVL_SHOW_ERROR("%s\n", "couldn't allocate node in avl_xload()");
-                node_empty(tt);
+                avl_aux_node_empty(tt);
                 (*tt->dealloc)(tt);
                 return NULL;
             } else {
@@ -1875,7 +1882,8 @@ struct avl_iterator_
 
 void avl_iterator_seek(const void *item, avl_iterator iter)
 {
-    avl_node *p = node_find(item, iter->tree);
+    if (! iter) { return; }
+    avl_node *p = avl_aux_node_find(item, iter->tree);
     if (p) {
         set_in_iterator(iter);
         iter->pos = p;
@@ -1884,7 +1892,8 @@ void avl_iterator_seek(const void *item, avl_iterator iter)
 
 void avl_iterator_seek_index(avl_size_t idx, avl_iterator iter)
 {
-    avl_node *p = node_find_index(idx, iter->tree);
+    if (! iter) { return; }
+    avl_node *p = avl_aux_node_find_index(idx, iter->tree);
     if (p) {
         set_in_iterator(iter);
         iter->pos = p;
@@ -1895,18 +1904,18 @@ void avl_iterator_seek_index(avl_size_t idx, avl_iterator iter)
 
 void *avl_iterator_cur(avl_iterator iter)
 {
-    return iter->pos ? get_item(iter->pos) : NULL;
+    return iter && iter->pos ? get_item(iter->pos) : NULL;
 }
 
 avl_size_t avl_iterator_count(avl_iterator iter)
 {
-    return iter->tree->count;
+    return iter ? iter->tree->count : 0;
 }
 
 avl_size_t avl_iterator_index(avl_iterator iter)
 {
     if (iter->pos) {
-        return get_index(iter->pos);
+        return avl_aux_get_index(iter->pos);
     } else if (is_pre(iter)) {
         return 0;
     } else {
@@ -1977,11 +1986,11 @@ void *avl_iterator_next(avl_iterator iter)
         if (is_pre(iter)) {
             a = get_root(iter);
             if (a) {
-                a = node_first(a);
+                a = avl_aux_node_first(a);
                 set_in_iterator(iter);
             }
         } else {
-            a = node_next(a);
+            a = avl_aux_node_next(a);
             if (! a) {
                 set_post_iterator(iter);
             }
@@ -2000,11 +2009,11 @@ void *avl_iterator_prev(avl_iterator iter)
         if (is_post(iter)) {
             a = get_root(iter);
             if (a) {
-                a = node_last(a);
+                a = avl_aux_node_last(a);
                 set_in_iterator(iter);
             }
         } else {
-            a = node_prev(a);
+            a = avl_aux_node_prev(a);
             if (! a) {
                 set_pre_iterator(iter);
             }
@@ -2022,11 +2031,11 @@ avl_code_t avl_iterator_del(avl_iterator iter, void **backup)
         return 0;
     } else {
         avl_node *a = iter->pos, *p;
-        p = node_next(a);
+        p = avl_aux_node_next(a);
         if (! p) {
             set_post_iterator(iter);
         }
         iter->pos = p;
-        return rebalance_del(a, iter->tree, backup);
+        return avl_aux_rebalance_del(a, iter->tree, backup);
     }
 }

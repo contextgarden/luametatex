@@ -236,7 +236,7 @@ static char *mujslib_find_file(const char *fname, const char *fmode)
         lua_pushstring(L, fname);
         lua_pushstring(L, fmode);
         if (lua_pcall(L, 2, 1, 0)) {
-            tex_formatted_warning("mujs", "find file: %s\n", lua_tostring(L, -1));
+            tex_formatted_warning("mujs", "find file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
         } else {
             const char *x = lua_tostring(L, -1);
             if (x) {
@@ -294,7 +294,7 @@ static void mujslib_aux_feedback(const char *category, const char *message)
             lua_pushstring(L, category);
             lua_pushstring(L, message);
             if (lua_pcall(L, 2, 0, 0)) {
-                tex_formatted_warning("mujs", "console: %s\n", lua_tostring(L, -1));
+                tex_formatted_warning("mujs", "console: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
             }
             lua_settop(L, top);
         } else {
@@ -357,7 +357,7 @@ static int mujslib_file_close_id(int id)
             lua_rawgeti(L, LUA_REGISTRYINDEX, mujslib_state.close_file_id);
             lua_pushinteger(L, id);
             if (lua_pcall(L, 1, 0, 0)) {
-                tex_formatted_warning("mujs", "close file: %s\n", lua_tostring(L, -1));
+                tex_formatted_warning("mujs", "close file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
                 lua_settop(L, top);
                 return 0;
             }
@@ -423,7 +423,7 @@ static void mujslib_file_read(js_State *J)
                     n = 2;
                 }
                 if (lua_pcall(L, n, 1, 0)) {
-                    tex_formatted_warning("mujs", "read file: %s\n", lua_tostring(L, -1));
+                    tex_formatted_warning("mujs", "read file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
                 } else {
                     const char *result = lua_tostring(L, -1);
                     if (result) {
@@ -467,7 +467,7 @@ static void mujslib_file_seek(js_State *J)
                     n = 3;
                 }
                 if (lua_pcall(L, n, 1, 0)) {
-                    tex_formatted_warning("mujs", "seek file: %s\n", lua_tostring(L, -1));
+                    tex_formatted_warning("mujs", "seek file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
                 } else if (lua_type(L, -1) == LUA_TNUMBER) {
                     mujslib_state.js_pushnumber(J, lua_tonumber(L, -1));
                     lua_settop(L, top);
@@ -498,7 +498,7 @@ static void mujslib_file_new(js_State *J)
                     n = 2;
                 }
                 if (lua_pcall(L, n, 1, 0)) {
-                    tex_formatted_warning("mujs", "open file: %s\n", lua_tostring(L, -1));
+                    tex_formatted_warning("mujs", "open file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
                 } else {
                     int fid = (int) lmt_tointeger(L, -1);
                     if (fid > 0) {
@@ -540,7 +540,8 @@ static void mujslib_file_initialize(js_State *J)
     mujslib_state.js_defglobal(J, "File", JS_DONTENUM);
 
     if (mujslib_state.js_pop) {
-        mujslib_state.js_pop(J, 1);
+        /*tex Object, Object.prototype and the userdata are still on the stack. */
+        mujslib_state.js_pop(J, 3);
     }
 }
 

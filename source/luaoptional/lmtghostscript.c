@@ -124,8 +124,14 @@ static int gslib_execute(lua_State * L)
                             size_t l = 0;
                             const char *s = lua_tolstring(L, -1, &l);
                             if (l > 0) {
-                                arguments[m] = s;
-                                m += 1;
+                                /*tex Copy: the strings are popped below but gs reads them during init. */
+                                char *copy = (char *) lmt_memory_malloc(l + 1);
+                                if (copy) {
+                                    memcpy(copy, s, l);
+                                    copy[l] = '\0';
+                                    arguments[m] = copy;
+                                    m += 1;
+                                }
                             }
                         }
                         break;
@@ -153,6 +159,9 @@ static int gslib_execute(lua_State * L)
                     /* ALWAYS exit GS session if init succeeded or attempted */
                     gslib_state.gsapi_exit(instance);
                     gslib_state.gsapi_delete_instance(instance);
+                    for (int i = 1; i < m; i++) {
+                        lmt_memory_free((void *) arguments[i]);
+                    }
                     lmt_memory_free((void *) arguments);
                     /*tex
                         Push results to Lua in sequential buffer order.

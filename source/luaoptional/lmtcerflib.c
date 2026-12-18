@@ -27,7 +27,7 @@
 
 # define COMPLEX_METATABLE COMPLEX_METATABLE_INSTANCE
 
-# if (_MSC_VER)
+# ifdef _MSC_VER
 
     # define Complex _Dcomplex
 

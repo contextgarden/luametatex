@@ -27,6 +27,9 @@ add_library(luaoptional STATIC ${luaoptional_sources})
 target_include_directories(luaoptional PRIVATE
     .
     source/.
+    source/lua
+    source/luarest
+    source/utilities
     source/luacore/lua55/src
     source/libraries/mimalloc/include
 )

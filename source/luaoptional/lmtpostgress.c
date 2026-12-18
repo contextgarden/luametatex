@@ -103,6 +103,11 @@ typedef struct postgresslib_state_info {
         int             column_number
     );
 
+    int (*PQgetisnull) (
+        const PGresult *res,
+        int tuplerow,
+        int fieldnum
+    );
     char * (*PQgetvalue) (
         const PGresult *res,
         int             row_number,
@@ -127,6 +132,7 @@ static postgresslib_state_info postgresslib_state = {
     .PQnfields      = NULL,
     .PQclear        = NULL,
     .PQfname        = NULL,
+    .PQgetisnull    = NULL,
     .PQgetvalue     = NULL,
 
 };
@@ -150,6 +156,7 @@ static int postgresslib_initialize(lua_State * L)
             postgresslib_state.PQnfields      = lmt_library_find(lib, "PQnfields");
             postgresslib_state.PQclear        = lmt_library_find(lib, "PQclear");
             postgresslib_state.PQfname        = lmt_library_find(lib, "PQfname");
+            postgresslib_state.PQgetisnull    = lmt_library_find(lib, "PQgetisnull");
             postgresslib_state.PQgetvalue     = lmt_library_find(lib, "PQgetvalue");
 
             postgresslib_state.initialized = lmt_library_okay(lib);
@@ -168,7 +175,7 @@ static int postgresslib_open(lua_State * L)
         const char *host     = luaL_optstring(L, 4, NULL);
         const char *port     = luaL_optstring(L, 5, NULL);
         PGconn     *db       = postgresslib_state.PQsetdbLogin(host, port, NULL, NULL, database, username, password);
-        if (db != NULL && postgresslib_state.PQstatus(db) == PGRES_CONNECTION_BAD) {
+        if (db == NULL || postgresslib_state.PQstatus(db) == PGRES_CONNECTION_BAD) {
             postgresslib_state.PQfinish(db);
             return 0;
         } else {
@@ -212,7 +219,10 @@ static int postgresslib_execute(lua_State * L)
                 if (ok) {
                     PGresult *result = NULL;
                     while ((result = postgresslib_state.PQgetResult(data->db)) != NULL) {
-                        if (postgresslib_state.PQresultStatus(result) == PGRES_TUPLES_OK) {
+                        if (postgresslib_state.PQresultStatus(result) == PGRES_FATAL_ERROR
+                         || postgresslib_state.PQresultStatus(result) == PGRES_BAD_RESPONSE) {
+                            ok = 0;
+                        } else if (postgresslib_state.PQresultStatus(result) == PGRES_TUPLES_OK) {
                             int nofrows    = postgresslib_state.PQntuples(result);
                             int nofcolumns = postgresslib_state.PQnfields(result);
                             if (nofcolumns > 0 && nofrows > 0) {
@@ -224,7 +234,11 @@ static int postgresslib_execute(lua_State * L)
                                     */
                                     lua_createtable(L, nofcolumns, 0);
                                     for (int c = 0; c < nofcolumns; c++) {
-                                        lua_pushstring(L, postgresslib_state.PQgetvalue(result, r, c));
+                                        if (postgresslib_state.PQgetisnull(result, r, c)) {
+                                            lua_pushnil(L);
+                                        } else {
+                                            lua_pushstring(L, postgresslib_state.PQgetvalue(result, r, c));
+                                        }
                                         lua_rawseti(L, -2, (lua_Integer)c + 1);
                                     }
                                     if (r > 0) {
@@ -245,7 +259,7 @@ static int postgresslib_execute(lua_State * L)
                         }
                         postgresslib_state.PQclear(result);
                     }
-                    lua_pushboolean(L, 1);
+                    lua_pushboolean(L, ok);
                     return 1;
                 }
             }

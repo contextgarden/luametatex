@@ -4,6 +4,7 @@
 
 # include "luametatex.h"
 # include "lmtoptional.h"
+# include "lmtsecuritylib.h"
 
 /*
     This optional is not yet officially supported and mostly serves as playground. One problem with
@@ -245,7 +246,7 @@ typedef enum messages {
     m_unable_to_reset_file,
     m_unable_to_save_signature,
     m_incomplete_specification,
-    m_library_is_unitialized,
+    m_library_is_uninitialized,
 } messages;
 
 /* 
@@ -271,7 +272,10 @@ static int openssllib_sign(lua_State * L)
             if (lua_getfield(L, 1, "data")       == LUA_TSTRING) { data       = lua_tolstring(L, -1, &datasize); } lua_pop(L, 1);
             if (lua_getfield(L, 1, "password")   == LUA_TSTRING) { password   = lua_tostring (L, -1);            } lua_pop(L, 1);
             if (lua_getfield(L, 1, "resultfile") == LUA_TSTRING) { resultfile = lua_tostring (L, -1);            } lua_pop(L, 1);
-            if (certfile && password && (data || datafile)) {
+            if (certfile && password && (data || datafile)
+                && lmt_valid_target(L, security_readable, certfile, security_open_file)
+                && (!datafile || lmt_valid_target(L, security_readable, datafile, security_open_file))
+                && (!resultfile || lmt_valid_target(L, security_writable, resultfile, security_open_file))) {
                 int       okay        = 0;
                 BIO      *input       = NULL;
                 BIO      *output      = NULL;
@@ -325,6 +329,10 @@ static int openssllib_sign(lua_State * L)
                     }
                 } else {
                     resultsize = openssllib_state.i2d_PKCS7(p7, &resultdata);
+                    if (resultsize <= 0) {
+                        message = m_unable_to_save_signature;
+                        goto DONE;
+                    }
                 }
                 okay = 1;
               DONE:
@@ -353,7 +361,7 @@ static int openssllib_sign(lua_State * L)
             message = m_incomplete_specification;
         }
     } else {
-        message = m_library_is_unitialized;
+        message = m_library_is_uninitialized;
     }
     lua_pushboolean(L, 0);
     if (message) {
@@ -380,7 +388,9 @@ static int openssllib_verify(lua_State * L)
         if (lua_getfield(L, 1, "data")      == LUA_TSTRING) { data      = lua_tolstring(L, -1, &datasize);      } lua_pop(L, 1);
         if (lua_getfield(L, 1, "signature") == LUA_TSTRING) { signature = lua_tolstring(L, -1, &signaturesize); } lua_pop(L, 1);
         if (lua_getfield(L, 1, "password")  == LUA_TSTRING) { password  = lua_tostring (L, -1);                 } lua_pop(L, 1);
-        if (certfile && password && (data || datafile) && signature) {
+        if (certfile && password && (data || datafile) && signature
+            && lmt_valid_target(L, security_readable, certfile, security_open_file)
+            && (!datafile || lmt_valid_target(L, security_readable, datafile, security_open_file))) {
             const unsigned char *p           = NULL;
             int                  okay        = -1;
             PKCS7               *p7          = NULL;
