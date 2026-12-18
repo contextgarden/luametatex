@@ -866,6 +866,7 @@ static int tex_aux_process_page_boundary(halfword *current)
         penalty_amount(result) = boundary_reserved(*current);
         *current = result;
         node_next(contribute_head) = result;
+        node_prev(result) = contribute_head;
         return boundary_penalty;
     } else {
         tex_page_boundary_message("callback, in build", *current);
@@ -1433,16 +1434,16 @@ static int tex_aux_output_routine_done(void)
 static void tex_aux_default_output_routine(void)
 {
 
-    /* todo: double link */
-
     if (node_next(page_head)) {
         if (node_next(contribute_head)) {
             node_next(lmt_page_builder_state.tail) = node_next(contribute_head);
+            node_prev(node_next(contribute_head)) = lmt_page_builder_state.tail;
         }
         else {
             contribute_tail = lmt_page_builder_state.tail;
         }
         node_next(contribute_head) = node_next(page_head);
+        node_prev(node_next(contribute_head)) = contribute_head;
         node_next(page_head) = null;
         lmt_page_builder_state.tail = page_head;
     }
@@ -1462,7 +1463,7 @@ static void tex_aux_update_insertion_nodes(halfword lastinsert)
 {
     halfword insert;
     if (lastinsert != hold_head) {
-        node_next(page_head) = node_next(hold_head);
+        tex_try_couple_nodes(page_head, node_next(hold_head));
         lmt_page_builder_state.tail = lastinsert;
     }
     insert = node_next(page_insert_head);

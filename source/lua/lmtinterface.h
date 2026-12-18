@@ -122,8 +122,8 @@ typedef struct lua_state_info {
     int          bytecode_max;
     int          last_node_error;
     int          ignore_node_error;
-    int          used_bytes;
-    int          used_bytes_max;
+    size_t       used_bytes;
+    size_t       used_bytes_max;
     /* arrays & cold/configuration fields (low frequency or init-only) */
     int          security_checkers[n_of_security_targets];
     int          security_states[n_of_security_targets];

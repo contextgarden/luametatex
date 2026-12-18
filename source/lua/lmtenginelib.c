@@ -902,17 +902,6 @@ void lmt_make_table( /* todo: move elsewhere */
     pooling which indeed gives a bit better performance. 
 */
 
-# if (1) 
-
-static void enginelib_initialize_memory_pool(void) 
-{
-    /* dummy */
-}
-
-// static void enginelib_cleanup_memory_pool(void) 
-// {
-//     /* dummy */
-// }
 
 static void *enginelib_aux_luaalloc(
     void   *ud,    /*tex Not used, but passed by \LUA. */
@@ -943,147 +932,6 @@ static void *enginelib_aux_luaalloc(
         return lmt_memory_realloc(ptr, nsize);
     }
 }
-
-# else
-
-# define max_memory_pool 96
-# define max_memory_slot (8*1024)
-# define use_memory_size 1024
-
-typedef struct memory_pool_entry { 
-    unsigned     size; 
-    unsigned     max; 
-    void      ** data;
-} memory_pool_entry;
-
-static memory_pool_entry memory_pool[max_memory_pool+1];
-
-static void enginelib_initialize_memory_pool(void) 
-{
-    for (int i = 0; i <= max_memory_pool; i++) {
-        switch (i) { 
-            case 4: case 8: case 12: case 24: case 48: case 96:
-                memory_pool[i].data = lmt_memory_calloc(max_memory_slot, sizeof(void *));
-                memory_pool[i].size = 0;
-                memory_pool[i].max = max_memory_slot - 1;
-                break;
-        }
-    }
-}
-
-// static void enginelib_cleanup_memory_pool(void) 
-// {
-//     /* dummy */
-// }
-
-static void *enginelib_aux_luaalloc(
-    void   *ud,    /*tex Not used, but passed by \LUA. */
-    void   *ptr,   /*tex The old pointer. */
-    size_t  osize, /*tex The old size. */
-    size_t  nsize  /*tex The new size. */
-)
-{
-    (void) ud;
-    lmt_lua_state.used_bytes += (int) (nsize - osize);
-    if (lmt_lua_state.used_bytes > lmt_lua_state.used_bytes_max) {
-        lmt_lua_state.used_bytes_max = lmt_lua_state.used_bytes;
-    }
-    if (nsize == 0) {
-        /* free */
-        if (ptr) { 
-            switch (osize) { 
-                case 4: case 8: case 12: case 24: case 48: case 96:
-                    {
-                         unsigned s = (unsigned) osize;
-                         if (memory_pool[s].size < memory_pool[s].max) { 
-                             memory_pool[s].data[memory_pool[s].size] = ptr;
-                          // printf("add to pool: size %d slot %d\n",s,memory_pool[s].size);
-                             memory_pool[s].size++;
-                             break;
-                         } else { 
-                          // printf("full pool: size %d\n",s);
-                         }
-                    }
-                default: 
-                 // printf("free %i\n", (int) osize); 
-                    lmt_memory_free(ptr);
-            }
-        }
-        return NULL;
-    } else if (osize == 0) {
-        /* malloc */
-        switch (nsize) { 
-            case 4: case 8: case 12: case 24: case 48: case 96:
-                {
-                    unsigned s = (unsigned) nsize;
-                    if (use_memory_size && memory_pool[s].size == 0) {
-                        /* assume near by allocations */
-                        for  (int i = 0; i < use_memory_size; i++) { 
-                            memory_pool[s].data[i] = lmt_memory_malloc(nsize);
-                        }
-                        memory_pool[s].size = use_memory_size;
-                    }
-                    if (memory_pool[s].size > 0) {
-                        memory_pool[s].size--;
-                        void * p = memory_pool[s].data[memory_pool[s].size];
-                     // printf("take from pool: size %d slot %d\n",s,memory_pool[s].size);
-                        return p;
-                    } else { 
-                     // printf("empty pool: size %d\n",s);
-                    }
-                }
-            default: 
-             // printf("malloc %i\n",(int) nsize); 
-                return lmt_memory_malloc(nsize);
-        } 
-    } else {
-        /* realloc */
-        if (ptr && nsize && nsize > osize) { 
-            switch (nsize) { 
-                case 4: case 8: case 12: case 24: case 48: case 96:
-                    {
-                        unsigned s = (unsigned) nsize;
-                        if (use_memory_size && memory_pool[s].size == 0) {
-                            /* assume near by allocations */
-                            for  (int i = 0; i < use_memory_size; i++) { 
-                                memory_pool[s].data[i] = lmt_memory_malloc(nsize);
-                            }
-                            memory_pool[s].size = use_memory_size;
-                        }
-                        if (memory_pool[s].size > 0) {
-                            memory_pool[s].size--;
-                            void * p = memory_pool[s].data[memory_pool[s].size];
-                            if (osize) {
-                                memcpy(p, ptr, osize);
-                            }
-                         // printf("take from pool: size %d slot %d\n",s,memory_pool[s].size);
-                            switch (osize) { 
-                                case 4: case 8: case 12: case 24: case 48: case 96:
-                                    {
-                                        unsigned s = (unsigned) osize;
-                                        if (memory_pool[s].size < memory_pool[s].max) { 
-                                            memory_pool[s].data[memory_pool[s].size] = ptr;
-                                            memory_pool[s].size++;
-                                            return p; 
-                                        } else { 
-                                            break;
-                                        }
-                                    }
-                            }
-                            lmt_memory_free(ptr);
-                            return p;
-                        } else { 
-                         // printf("empty pool: size %d\n",s);
-                        }
-                    }
-            }
-        }
-     // printf("realloc %i -> %i\n", (int) osize, (int) nsize); 
-        return lmt_memory_realloc(ptr, nsize);
-    }
-}
-
-# endif 
 
 static int enginelib_aux_luapanic(lua_State *L)
 {
@@ -1264,7 +1112,6 @@ void lmt_initialize(void)
 {
     int seed = luaL_makeseed(NULL); /* maybe we will default to the luametatex version number */
     lua_State *L = lua_newstate(enginelib_aux_luaalloc, NULL, seed);
-    enginelib_initialize_memory_pool();
     if (L) {
         /*tex By default we use the generational garbage collector. */
         lua_gc(L, LUA_GCGEN, 0, 0);

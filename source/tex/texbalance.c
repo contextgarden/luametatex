@@ -2308,7 +2308,7 @@ static void tex_aux_post_balance(const balance_properties *properties, int callb
                 /* kind of weird */
                 last = tex_tail_of_node_list(temp_head);
             }
-            node_next(temp_head) = node_next(last);
+            tex_try_couple_nodes(temp_head, node_next(last));
             node_next(last) = null;
             tex_aux_update_height_and_skips(properties, page, &target, &topskip, &bottomskip, &options, 1);
             discardable = first && first == last && (

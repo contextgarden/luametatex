@@ -2414,6 +2414,7 @@ static void tex_aux_append_math_fence(halfword fence, quarterword mathclass)
                 tex_aux_push_math(math_fence_group, cur_list.math_style, -1);
                 node_subtype(fence) = left_fence_side;
                 node_next(cur_list.head) = fence;
+                node_prev(fence) = cur_list.head;
                 cur_list.tail = fence;
                 cur_list.delimiter = fence;
             }
@@ -6088,6 +6089,7 @@ void tex_run_math_fence(void)
                 {
                     tex_aux_push_math(math_fence_group, style, -1);
                     node_next(cur_list.head) = fence;
+                    node_prev(fence) = cur_list.head;
                     cur_list.tail      = fence;
                     cur_list.delimiter = fence;
                     saved_operator_initialize();

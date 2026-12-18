@@ -27,9 +27,9 @@ typedef struct gslib_state_info {
     );
 
     int (*gsapi_init_with_args) (
-        void        *instance,
-        int          argc,
-        const char **argv
+        void  *instance,
+        int    argc,
+        char **argv
     );
 
     int (*gsapi_set_stdio) (
@@ -106,7 +106,7 @@ static int gslib_execute(lua_State * L)
         if (lua_type(L, 1) == LUA_TTABLE) {
             size_t n = lua_rawlen(L, 1);
             if (n > 0) {
-                const char** arguments = lmt_memory_malloc((n + 2) * sizeof(char*));
+                char **arguments = lmt_memory_malloc((n + 2) * sizeof(char *));
                 if (! arguments) {
                     return 0;
                 }
@@ -114,7 +114,8 @@ static int gslib_execute(lua_State * L)
                     Collect arguments safely from \LUA\ before initializing buffers.
                 */
                 int m = 1;
-                arguments[0] = "ghostscript";
+                static char arg0[] = "ghostscript";
+                arguments[0] = arg0;
                 for (size_t i = 1; i <= n; i++) {
                     lua_rawgeti(L, 1, i);
                     switch (lua_type(L, -1)) {
@@ -160,9 +161,9 @@ static int gslib_execute(lua_State * L)
                     gslib_state.gsapi_exit(instance);
                     gslib_state.gsapi_delete_instance(instance);
                     for (int i = 1; i < m; i++) {
-                        lmt_memory_free((void *) arguments[i]);
+                        lmt_memory_free(arguments[i]);
                     }
-                    lmt_memory_free((void *) arguments);
+                    lmt_memory_free(arguments);
                     /*tex
                         Push results to Lua in sequential buffer order.
                     */
@@ -175,7 +176,7 @@ static int gslib_execute(lua_State * L)
                     return 3;
                 }
 
-                lmt_memory_free((void *) arguments);
+                lmt_memory_free(arguments);
             }
         }
     }

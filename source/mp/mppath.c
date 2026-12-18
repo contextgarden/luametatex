@@ -196,6 +196,8 @@ void mp_free_knot(MP mp, mp_knot p)
         mp_free_number(p->right_y);
     }
     mp->memory_pool[mp_knot_pool].used--;
+    /*tex Do not leave a dangling prev on the pooled corpse (defensive; reuse memsets anyway). */
+    mp_prev_knot(p) = NULL;
     if (mp->memory_pool[mp_knot_pool].pool < mp->memory_pool[mp_knot_pool].kept) {
         mp->memory_pool[mp_knot_pool].pool++;
         p->link = mp->memory_pool[mp_knot_pool].list;
@@ -4018,8 +4020,10 @@ mp_knot mp_offset_prep(MP mp, mp_knot c, mp_knot h)
     */
     n = 0;
     p = h;
+    mp_knot hp = h; /*tex remember the tail while looping over the cycle */
     do {
         ++n;
+        hp = p;
         p = mp_next_knot(p);
     } while (p != h);
     /*tex
@@ -4029,7 +4033,6 @@ mp_knot mp_offset_prep(MP mp, mp_knot c, mp_knot h)
     */
     {
         mp_knot hn = mp_next_knot(h);
-        mp_knot hp = mp_prev_knot(h);
         mp_set_number_from_subtraction(dxin, hn->x_coord, hp->x_coord);
         mp_set_number_from_subtraction(dyin, hn->y_coord, hp->y_coord);
         if (mp_number_zero(dxin) && mp_number_zero(dyin)) {

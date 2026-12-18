@@ -9114,6 +9114,7 @@ static void tex_mlist_to_hlist_finalize_list(mliststate *state)
             tex_attach_attribute_list_copy(kern, head);
             tex_couple_nodes(kern, head);
             node_next(temp_head) = kern;
+            node_prev(kern) = temp_head;
             if lmt_unlikely(tracing_math_par >= 2) {
                 tex_print_format("%<%l[math: nilling recent left slack %p]%>", recent_left_slack);
             }

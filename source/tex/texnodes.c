@@ -2069,6 +2069,8 @@ halfword tex_get_node(int size)
             lmt_node_memory_state.free_chain[size] = node_next(p);
             lmt_node_memory_state.nodesizes[p] = (char) size;
             node_next(p) = null;
+            /*tex A recycled node may still carry a stale prev from its previous list. */
+            node_prev(p) = null;
             lmt_node_memory_state.nodes_data.ptr += size;
             return p;
         } else {
@@ -2091,6 +2093,8 @@ halfword tex_get_node_type(int size, quarterword type)
             lmt_node_memory_state.free_chain[size] = node_next(p);
             lmt_node_memory_state.nodesizes[p] = (char) size;
             node_none(p) = 0;
+            /*tex A recycled node may still carry a stale prev from its previous list. */
+            node_prev(p) = null;
             lmt_node_memory_state.nodes_data.ptr += size;
         } else {
             p = tex_aux_allocated_node(size);
