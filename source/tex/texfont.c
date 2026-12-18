@@ -383,6 +383,8 @@ int tex_new_font(void)
             tf->chardata_size = 1;
             tf->weight = 1.0;
             return id;
+        } else {
+            lmt_memory_free(ci);
         }
     }
     tex_overflow_error("font", size);
@@ -392,15 +394,19 @@ int tex_new_font(void)
 void tex_font_malloc_charinfo(halfword f, int index)
 {
     int glyph = lmt_font_state.fonts[f]->chardata_size;
-    int size = (glyph + index) * sizeof(charinfo);
-    charinfo *data = lmt_memory_realloc(lmt_font_state.fonts[f]->chardata , (size_t) size);
+    if (index <= 0 || (size_t) glyph > SIZE_MAX / sizeof(charinfo) - (size_t) index) {
+        tex_overflow_error("font", (int) ((size_t) glyph + (size_t) index));
+        return;
+    }
+    size_t size = ((size_t) glyph + (size_t) index) * sizeof(charinfo);
+    charinfo *data = lmt_memory_realloc(lmt_font_state.fonts[f]->chardata , size);
     if (data) {
         lmt_font_state.font_data.extra += index * sizeof(charinfo);
         lmt_font_state.fonts[f]->chardata = data;
         memset(&data[glyph], 0, (size_t) index * sizeof(charinfo));
         lmt_font_state.fonts[f]->chardata_size += index;
     } else {
-        tex_overflow_error("font", size);
+        tex_overflow_error("font", (int) size);
     }
 }
 

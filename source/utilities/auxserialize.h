@@ -18,4 +18,17 @@ extern int    integer_to_string_v (lua_Integer val, char *buf, const char *thous
 
 extern int    scaled_to_string_pt (int32_t val, char *buf);
 
+/*tex
+    Worst-case output sizes (including the terminating zero) for the unsized formatters,
+    assuming a one-byte thousand separator. Callers of these functions must reserve at
+    least this much room in their buffer: |double_to_string_f|, |double_to_string_r| and
+    |scaled_to_string_pt| never exceed 350 (a double expands to at most 309 digits plus
+    sign, dot and a few leading zeros), |double_to_string_m| never exceeds 512 (309 digits
+    plus 103 separators), and |integer_to_string_v| never exceeds 32.
+*/
+
+# define lmt_serialize_room_number 350
+# define lmt_serialize_room_money  512
+# define lmt_serialize_room_integer 32
+
 # endif

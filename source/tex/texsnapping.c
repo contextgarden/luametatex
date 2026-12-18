@@ -214,7 +214,7 @@ halfword tex_snapping_scan(void)
         case specificationspec_cmd:
             {
                 halfword snapping = eq_value(cur_cs);
-                if (node_subtype(snapping) == line_snapping_code) {
+                if (snapping && node_subtype(snapping) == line_snapping_code) {
                     return tex_copy_specification_node(snapping);
                 }
             }

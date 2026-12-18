@@ -209,9 +209,10 @@ static inline vector vectorlib_aux_push(lua_State *L, int r, int c, int s)
             v->size     = r * c;
             lua_get_metatablelua(vector_instance);
             lua_setmetatable(L, -2);
+            return v;
         }
-        return v;
     }
+    return NULL;
 }
 
 static vector vectorlib_aux_maybe_isvector(lua_State *L, int index)
@@ -771,6 +772,8 @@ static int vectorlib_getrow(lua_State *L)
                 }
                 return v->columns;
             }
+        } else {
+            lua_pushnil(L);
         }
     } else {
         lua_pushnil(L);
@@ -834,7 +837,7 @@ static int vectorlib_setnext(lua_State *L)
     if (a) {
         int n = a->columns;
         int i = a->index;
-        if (i + n - 1 < a->size * n) {
+        if (i + n <= a->size) {
             if (lua_type(L, 2) == LUA_TTABLE) {
                 int m = (int) lua_rawlen(L, 2);
                 if (m > n) {
@@ -1018,11 +1021,11 @@ static int vectorlib_aux_uppertriangle(vector v, int sign, double epsilon)
         if (ISZERO(pivot)) {
             int p = i + 1;
          // while (! (v->data[p * v->columns + i])) {
-            while (ISZERO(v->data[p * v->columns + i])) {
+            while (p < v->rows && ISZERO(v->data[p * v->columns + i])) {
                 p++;
-                if (p > v->rows) {
-                    return sign;
-                }
+            }
+            if (p >= v->rows) {
+                return sign;
             }
          // for (int k = 0; k < v->columns; k++) {
          //     double d1 = v->data[p * v->columns + k];
@@ -1176,9 +1179,9 @@ static int vectorlib_aux_rowechelon(vector v, int reduce, int augmented, double 
         if (ISZERO(pivot)) {
             int i = pRow;
             int n = nRow;
-            while (ISZERO(v->data[i * nCol + pCol])) {
+            while (i < n && ISZERO(v->data[i * nCol + pCol])) {
                 i++;
-                if (i > n) {
+                if (i >= n) {
                     pCol = pCol + 1;
                     if (pCol >= nCol) {
                         if (augmented) {
@@ -2043,8 +2046,9 @@ static inline mesh vectorlib_mesh_aux_push(lua_State *L, int rows, int columns, 
         }
         lua_get_metatablelua(mesh_instance);
         lua_setmetatable(L, -2);
+        return m;
     }
-    return m;
+    return NULL;
 }
 
 static int vectorlib_mesh_new(lua_State *L)
@@ -2695,7 +2699,7 @@ static int vectorlib_contour_collectoverlap(lua_State *L)
             double epsilon = lmt_optdouble(L, 5, vector_epsilon);
             int vr = v->rows;
             int vc = v->columns;
-            int lr = m->dimension;
+            int lr = m->rows;
             int done = 0;
             int n = 0;
             for (int i = 0; i < (m->rows * m->dimension); i++) {
@@ -2806,7 +2810,12 @@ static int vectorlib_contour_collectoverlap(lua_State *L)
                     }
                 }
             }
-            return m ? 1 : 0;
+            if (done) {
+                return 1;
+            } else {
+                lua_createtable(L, 0, 0);
+                return 1;
+            }
         } else {
             /* we only check triangles */
         }
@@ -2914,7 +2923,7 @@ static int vectorlib_contour_bounds(lua_State *L)
             }
             if (last == 0) {
                 last = m->size;
-            } else if (last > m->size) {
+            } else if (last >= m->size) {
                 last = m->size;
             } else {
                 --last;
@@ -3013,10 +3022,15 @@ static inline int vectorlib_aux_partition(mesh m, int low, int high)
 
 static void vectorlib_aux_sort(mesh m, int low, int high)
 {
-    if (low < high) {
+    while (low < high) {
         int pi = vectorlib_aux_partition(m, low, high);
-        vectorlib_aux_sort(m, low, pi - 1);
-        vectorlib_aux_sort(m, pi + 1, high);
+        if (pi - low < high - pi) {
+            vectorlib_aux_sort(m, low, pi - 1);
+            low = pi + 1;
+        } else {
+            vectorlib_aux_sort(m, pi + 1, high);
+            high = pi - 1;
+        }
     }
 }
 
@@ -3044,11 +3058,10 @@ int vectorlib_contour_aux_makemesh(lua_State *L, int columns, int rows, int type
             case line_mesh_type:
                 size *= 2;
                 break;
+            case triangle_5_mesh_type:
             case triangle_6_mesh_type:
             case triangle_7_mesh_type:
                 size *= 2;
-                FALLTHROUGH
-            case triangle_5_mesh_type:
                 {
                     mesh m = vectorlib_mesh_aux_push(L, 1, 1, type); /* we need to pass the test */
                     if (m) {
@@ -3391,7 +3404,7 @@ static int vectorlib_point_neg(lua_State *L)
 static int vectorlib_point_eq(lua_State *L)
 {
     point a = vectorlib_point_aux_get(L, 1);
-    point b = vectorlib_point_aux_get(L, 1);
+    point b = vectorlib_point_aux_get(L, 2);
     if (a && b) {
         int same = a->x == b->x && a->y == b->y;
         if (! same) {
@@ -3430,7 +3443,7 @@ static int vectorlib_point_setnext(lua_State *L)
     int top = lua_gettop(L);
     point p = vectorlib_point_aux_get(L, 1);
     if (p) {
-        vectorlib_point_aux_set(L, 1, top, p);
+        vectorlib_point_aux_set(L, 2, top, p);
     }
     return 0;
 }
@@ -3642,8 +3655,9 @@ int vectorlib_points_aux_grow(lua_State *L, points p, int step)
             p->size += step;
             return 1;
         } else {
-            p->data = vectorlib_memory_realloc(p->data, p->bytes, (p->pool + step) * sizeof(pointdata));
-            if (p->data) {
+            pointdata *ndata = vectorlib_memory_realloc(p->data, p->bytes, (p->pool + step) * sizeof(pointdata));
+            if (ndata) {
+                p->data = ndata;
                 memset(&(p->data[p->size]), 0, step * sizeof(pointdata));
                 p->pool  += step;
                 p->size  += step;
@@ -3865,10 +3879,12 @@ static int vectorlib_points_setnext(lua_State *L)
         if (p->index >= p->size) {
             if (p->step > 0) {
                 size_t b = (p->size + p->step) * sizeof(pointdata);
-                p->data = vectorlib_memory_realloc(p->data, p->bytes, b);
-                if (p->data) {
+                pointdata *ndata = vectorlib_memory_realloc(p->data, p->bytes, b);
+                if (ndata) {
+                    p->data = ndata;
                     memset(&(p->data[p->size]), 0, p->step * sizeof(pointdata));
                     p->size += p->step;
+                    p->pool += p->step;
                     p->bytes = b;
                 } else {
                     p->size = 0;

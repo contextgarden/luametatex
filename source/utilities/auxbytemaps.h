@@ -125,6 +125,7 @@ extern void   bytemap_set_gray_min   (bytemap_data *bytemap, int x, int y, int s
 
 extern void   bytemap_fill_gray      (bytemap_data *bytemap, int s);
 extern void   bytemap_fill_rgb       (bytemap_data *bytemap, int r, int g, int b);
+extern void   bytemap_invert         (bytemap_data *source, bytemap_data *target);
 
 /*tex beware: returns an allocated copy*/
 

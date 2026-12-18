@@ -371,6 +371,9 @@ void tex_undump_primitives(undumpstream f)
     for (int p = 0; p <= last_cmd; p++) {
         undump_int(f, lmt_primitive_state.prim_data[p].offset);
         undump_int(f, lmt_primitive_state.prim_data[p].subids);
+        if (lmt_primitive_state.prim_data[p].subids < 0 || lmt_primitive_state.prim_data[p].subids > 0xFFFF) {
+            tex_fatal_undump_error("primitives");
+        }
         if (lmt_primitive_state.prim_data[p].subids > 0) {
             int size = lmt_primitive_state.prim_data[p].subids;
             strnumber *names = aux_allocate_clear_array(sizeof(strnumber), size, 1);
@@ -436,7 +439,9 @@ void tex_undump_hashtable(undumpstream f)
         } while (p != lmt_hash_state.eqtb_data.top);
         undump_things(f, lmt_hash_state.hash[lmt_hash_state.eqtb_data.top + 1], special_sequence_base - lmt_hash_state.eqtb_data.top);
         if (lmt_hash_state.hash_data.ptr > 0) {
-            /* we get a warning on possible overrun here */
+            if (eqtb_size + lmt_hash_state.hash_data.ptr > lmt_hash_state.hash_data.top + reserved_hash_slots) {
+                goto BAD;
+            }
             undump_things(f, lmt_hash_state.hash[eqtb_size + 1], lmt_hash_state.hash_data.ptr);
         }
         undump_int(f, lmt_hash_state.eqtb_data.ptr);

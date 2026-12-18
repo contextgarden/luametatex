@@ -646,7 +646,7 @@ static void tex_aux_unsave_cccodes(int gl)
 static void tex_aux_initialize_cccodes(void)
 {
     sa_tree_item item = { .int_value = CCCODEDEFAULT };
-    lmt_luscode_state.cccode_head = sa_new_tree(lccode_sparse_identifier, CCCODESTACK, CCCODESTEP, 2, item);
+    lmt_luscode_state.cccode_head = sa_new_tree(cccode_sparse_identifier, CCCODESTACK, CCCODESTEP, 2, item);
 }
 
 static void tex_aux_dump_cccodes(dumpstream f)

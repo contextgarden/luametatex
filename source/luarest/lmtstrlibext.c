@@ -2268,6 +2268,9 @@ inline static void lmt_buffer_allocate(lua_State *L, lmt_string_buffer *b)
     b->size   = lmt_string_buffer_default;
     b->length = 0;
     b->buffer = (char *) lmt_memory_malloc(b->size);
+    if (! b->buffer) {
+        luaL_error(L, "not enough memory for buffer");
+    }
     b->step   = 0; /* maybe, as other memory management in lmtx */
     b->L      = L;
 }
@@ -2283,6 +2286,9 @@ inline static int lmt_buffer_has_room(lmt_string_buffer *b, size_t needed)
         b->size   = default_format_size;
         b->length = 0;
         b->buffer = (char *) lmt_memory_malloc(b->size);
+        if (! b->buffer) {
+            luaL_error(b->L, "not enough memory for buffer");
+        }
         b->step   = 0;
     }
     if lmt_unlikely(needed > SIZE_MAX - b->length) {
@@ -2482,6 +2488,9 @@ static int strlib_buffer_new(lua_State *L)
     b->size   = size;
     b->length = 0;
     b->buffer = (char *) lmt_memory_malloc(b->size);
+    if (! b->buffer) {
+        return luaL_error(L, "not enough memory for buffer");
+    }
     b->step   = (step < minimum_step) ? minimum_step : ((step > size) ? size : step); /* let's be reasonable*/
     b->L      = L;
     lua_get_metatablelua(string_buffer_instance);
@@ -2676,7 +2685,7 @@ static void serialize_string(lmt_string_buffer *b, const char *s, size_t len)
 
 static void serialize_double(lmt_string_buffer *b, double val)
 {
-    if (lmt_buffer_has_room(b, 350)) {
+    if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
         if (val >= -9223372036854775808.0 && val < 9223372036854775808.0) {
             int64_t i = (int64_t) val;
             if ((double) i == val && ! (i == 0 && signbit(val))) {
@@ -2715,7 +2724,7 @@ static int strlib_buffer_add(lua_State *L)
                             /* Write integer directly into b->buffer (zero Lua string creation) */
                             serialize_integer(b, lua_tointeger(L, i));
                         } else {
-                            if (lmt_buffer_has_room(b, 350)) {
+                            if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
                                 b->length += double_to_string_f(lua_tonumber(L, i), b->buffer + b->length, 17);
                             }
                         }
@@ -2847,7 +2856,7 @@ static inline void strlib_aux_array_sequenced(
                 if (lua_isinteger(L, -1)) {
                     serialize_integer(b, lua_tointeger(L, -1));
                 } else {
-                    if (lmt_buffer_has_room(b, 350)) {
+                    if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
                         b->length += double_to_string_f(lua_tonumber(L, -1), b->buffer + b->length, 17);
                     }
                 }
@@ -3126,7 +3135,7 @@ static inline void strlib_aux_format_aA(
             {
                 if (lua_isinteger(L, *arg_idx)) {
                     serialize_integer(b, lua_tointeger(L, *arg_idx));
-                } else if (lmt_buffer_has_room(b, 350)) {
+                } else if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
                     b->length += double_to_string_f(lua_tonumber(L, *arg_idx), b->buffer + b->length, 17);
                 }
                 (*arg_idx)++;
@@ -3601,7 +3610,7 @@ static void strlib_aux_addformat(
                     {   
                         /* stripped float (ConTeXt formatters drop-in: strips redundant zeros) */                    
                         lua_Number val = lua_tonumber(L, arg_idx++);
-                        if (lmt_buffer_has_room(b, 350)) {
+                        if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
                             b->length += double_to_string_f(val, b->buffer + b->length, spec);
                         }
                     }
@@ -3932,8 +3941,7 @@ static void strlib_aux_addformat(
                     break;
                 case 'Z':
                     if (width > 0 && width <= 100) {
-                        size_t      len;
-                        const char *str = lua_tolstring(L, base_idx + width - 1, &len);                        
+                        size_t len = 0; const char *str = lua_tolstring(L, base_idx + width - 1, &len);                        
                         if (len > 0 && str) {
                             lmt_buffer_add_lstring(b, str, len);
                         }
@@ -4028,7 +4036,7 @@ static void strlib_aux_addformat(
                          // case 'p':
                          //     {
                          //         lua_Number val = lua_tonumber(L, arg_idx++) / 65536.0;
-                         //         if (lmt_buffer_has_room(b, 350)) {
+                         //         if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
                          //             b->length += double_to_string_f(val, b->buffer + b->length, 5);
                          //             lmt_buffer_add_lstring(b,"pt", 2);
                          //         }
@@ -4044,7 +4052,7 @@ static void strlib_aux_addformat(
                          // case 'B':
                          //     {
                          //         lua_Number val = (lua_tonumber(L, arg_idx++) * (7200.0 / 7227.0)) / 65536.0;
-                         //         if (lmt_buffer_has_room(b, 350)) {
+                         //         if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
                          //             b->length += double_to_string_f(val, b->buffer + b->length, 5);
                          //             if (spec == 'b') {
                          //                 lmt_buffer_add_lstring(b, "bp", 2);
@@ -4067,7 +4075,7 @@ static void strlib_aux_addformat(
                                     } else {
                                         sp = (int32_t) (val + (val < 0 ? -0.5 : 0.5));
                                     }
-                                    if (lmt_buffer_has_room(b, 350)) { // way too much
+                                    if (lmt_buffer_has_room(b, lmt_serialize_room_number)) { // way too much
                                         b->length += scaled_to_string_pt(sp, b->buffer + b->length);
                                         if (spec == 'p') {
                                             lmt_buffer_add_lstring(b, "pt", 2);
@@ -4090,7 +4098,7 @@ static void strlib_aux_addformat(
                                     } else {
                                         sp = (int32_t) (val + (val < 0 ? -0.5 : 0.5));
                                     }
-                                    if (lmt_buffer_has_room(b, 350)) { // way too much
+                                    if (lmt_buffer_has_room(b, lmt_serialize_room_number)) { // way too much
                                         b->length += scaled_to_string_pt(sp, b->buffer + b->length);
                                         if (spec == 'p') {
                                             lmt_buffer_add_lstring(b, "pt", 2);
@@ -4103,7 +4111,7 @@ static void strlib_aux_addformat(
                             case 'r':
                                 {
                                     lua_Number val = lua_tonumber(L, arg_idx++);
-                                    if (lmt_buffer_has_room(b, 350)) {
+                                    if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
                                         b->length += double_to_string_r(val, b->buffer + b->length);
                                     }
                                 }
@@ -4259,7 +4267,7 @@ static void strlib_aux_addformat(
                                         thousand_sep_len = 1;
                                     }
                                     /* we can have 309 digits plus separators */
-                                    if (lmt_buffer_has_room(b, 512)) {
+                                    if (lmt_buffer_has_room(b, lmt_serialize_room_money)) {
                                         b->length += double_to_string_m(val, b->buffer + b->length, thousand_sep, thousand_sep_len, decimal_sep);
                                     }
                                 }
@@ -4278,7 +4286,7 @@ static void strlib_aux_addformat(
                                         thousand_sep_len = 1;
                                     }
                                     lua_Integer val = lua_tointeger(L, arg_idx++);
-                                    if (lmt_buffer_has_room(b, 350)) {
+                                    if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
                                         b->length += integer_to_string_v(val, b->buffer + b->length, thousand_sep, thousand_sep_len);
                                     }
                                 }
@@ -4353,6 +4361,8 @@ typedef struct lmt_buffer_stack {
     unsigned int      active_mask;
 } lmt_buffer_stack;
 
+static int strlib_dynamic_buffer_gc(lua_State *L);
+
 static inline int lmt_buffer_stack_get(lua_State *L, lmt_buffer_stack *bs, lmt_string_buffer **out_b)
 {
     unsigned int level = getCcalls(L);
@@ -4366,11 +4376,18 @@ static inline int lmt_buffer_stack_get(lua_State *L, lmt_buffer_stack *bs, lmt_s
                 b->size   = default_format_size;
                 b->length = 0;
                 b->buffer = (char *) lmt_memory_malloc(b->size);
+                if (! b->buffer) {
+                    luaL_error(L, "not enough memory for buffer");
+                }
                 b->step   = 0;
             } else if (b->size < default_format_size) {
                 /* we need to guarantee that b->size is never zero or too small on reuse */
+                char *new_buffer = (char *) lmt_memory_realloc(b->buffer, default_format_size);
+                if (! new_buffer) {
+                    luaL_error(L, "not enough memory for buffer");
+                }
                 b->size   = default_format_size;
-                b->buffer = (char *) lmt_memory_realloc(b->buffer, b->size);
+                b->buffer = new_buffer;
             }
             b->length = 0;
             b->L      = L;
@@ -4378,28 +4395,47 @@ static inline int lmt_buffer_stack_get(lua_State *L, lmt_buffer_stack *bs, lmt_s
             return i; /* Returns zero-based index 0, 1, 2... */
         }
     }
-    /* when all stack slots are exhausted we just allocate */
-    lmt_string_buffer *b = (lmt_string_buffer *) lmt_memory_malloc(sizeof(lmt_string_buffer));
+    /* when all stack slots are exhausted we just allocate; the userdata makes
+       sure the buffer is freed by the gc when an error bypasses the release */
+    lmt_string_buffer *b = (lmt_string_buffer *) lua_newuserdatauv(L, sizeof(lmt_string_buffer), 0);
+    luaL_newmetatable(L, "lmt dynamic string buffer");
+    lua_pushcfunction(L, strlib_dynamic_buffer_gc);
+    lua_setfield(L, -2, "__gc");
+    lua_setmetatable(L, -2);
     b->size   = default_format_size;
     b->length = 0;
     b->buffer = (char *) lmt_memory_malloc(b->size);
+    if (! b->buffer) {
+        luaL_error(L, "not enough memory for buffer");
+    }
     b->step   = 0;
     b->L      = L;
     *out_b    = b;
     return -1; /* -1 indicates dynamic fallback */
 }
 
-static inline void lmt_buffer_stack_release(lmt_buffer_stack *bs, int stack_idx, lmt_string_buffer *b)
+static int strlib_dynamic_buffer_gc(lua_State *L)
+{
+    lmt_string_buffer *b = (lmt_string_buffer *) lua_touserdata(L, 1);
+    if (b && b->buffer) {
+        lmt_memory_free(b->buffer);
+        b->buffer = NULL;
+    }
+    return 0;
+}
+
+static inline void lmt_buffer_stack_release(lua_State *L, lmt_buffer_stack *bs, int stack_idx, lmt_string_buffer *b)
 {
     if (stack_idx >= 0 && stack_idx < buffer_stack_size) {
         /* Clear the bit for this zero-indexed slot */
         bs->active_mask &= ~(1U << stack_idx);
     } else {
-        /* Clean up dynamic fallback allocation */
+        /* Clean up dynamic fallback allocation (the userdata itself is gc'ed) */
         if (b->buffer) {
             lmt_memory_free(b->buffer);
+            b->buffer = NULL;
         }
-        lmt_memory_free(b);
+        lua_pop(L, 1); /* the dynamic buffer userdata */
     }
 }
 
@@ -4434,11 +4470,11 @@ static int strlib_format(lua_State *L)
     if (b->length > default_format_size && stack_idx >= 0) {
         lmt_memory_free(b->buffer);
         b->buffer = (char *) lmt_memory_malloc(default_format_size);
-        b->size   = default_format_size;
+        b->size   = b->buffer ? default_format_size : 0;
         b->length = 0;
     }    
     /* when an error bypasses this, the slot is taken over later (see above) */ 
-    lmt_buffer_stack_release(bs, stack_idx, b);
+    lmt_buffer_stack_release(L, bs, stack_idx, b);
     return 1;
 }
 
@@ -4475,7 +4511,7 @@ static void strlib_aux_tostring(lua_State *L, lmt_string_buffer *b, int index, i
         case LUA_TNUMBER:
             if (lua_isinteger(L, index)) {
                 serialize_integer(b, lua_tointeger(L, index));
-            } else if (lmt_buffer_has_room(b, 350)) {
+            } else if (lmt_buffer_has_room(b, lmt_serialize_room_number)) {
                 b->length += double_to_string_f(lua_tonumber(L, index), b->buffer + b->length, 17);
             }
             break;
@@ -4532,10 +4568,10 @@ static int strlib_tostring(lua_State *L)
     if (b->length > default_format_size && stack_idx >= 0) {
         lmt_memory_free(b->buffer);
         b->buffer = (char *) lmt_memory_malloc(default_format_size);
-        b->size   = default_format_size;
+        b->size   = b->buffer ? default_format_size : 0;
         b->length = 0;
     }
-    lmt_buffer_stack_release(bs, stack_idx, b);
+    lmt_buffer_stack_release(L, bs, stack_idx, b);
     return 1;
 }
 
@@ -4802,6 +4838,9 @@ static void strlib_aux_serialize(lua_State *L, int index, lmt_string_buffer *b, 
     int nofkeys = 0;
 
     lmt_serialize_sort_data *keys = (lmt_serialize_sort_data *) lmt_memory_malloc(maxkeys * sizeof(lmt_serialize_sort_data));
+    if (! keys) {
+        luaL_error(L, "not enough memory");
+    }
 
     /* First we collect keys. */
 
@@ -4809,7 +4848,12 @@ static void strlib_aux_serialize(lua_State *L, int index, lmt_string_buffer *b, 
     while (lua_next(L, index) != 0) {
         if (nofkeys >= maxkeys) {
             maxkeys *= 2;
-            keys = (lmt_serialize_sort_data *) lmt_memory_realloc(keys, maxkeys * sizeof(lmt_serialize_sort_data));
+            { lmt_serialize_sort_data *new_keys = (lmt_serialize_sort_data *) lmt_memory_realloc(keys, maxkeys * sizeof(lmt_serialize_sort_data));
+            if (! new_keys) {
+                lmt_memory_free(keys);
+                luaL_error(L, "not enough memory");
+            }
+            keys = new_keys; }
         }
 
         lmt_serialize_sort_data *sk = &keys[nofkeys];
@@ -5347,13 +5391,21 @@ static void strlib_aux_tabstr_normal(lua_State *L, int index, lmt_string_buffer 
     int                maxentries = 16;
     int                nofentries = 0;
     tabstr_item       *entries    = (tabstr_item *) lmt_memory_malloc(maxentries * sizeof(tabstr_item));
+    if (! entries) {
+        luaL_error(L, "not enough memory");
+    }
     lmt_string_buffer  text_buf;
     lmt_buffer_allocate(L, &text_buf);
     lua_pushnil(L);
     while (lua_next(L, index) != 0) {
         if (nofentries >= maxentries) {
             maxentries *= 2;
-            entries = (tabstr_item *) lmt_memory_realloc(entries, maxentries * sizeof(tabstr_item));
+            { tabstr_item *new_entries = (tabstr_item *) lmt_memory_realloc(entries, maxentries * sizeof(tabstr_item));
+            if (! new_entries) {
+                lmt_memory_free(entries);
+                luaL_error(L, "not enough memory");
+            }
+            entries = new_entries; }
         }
         size_t start_off = text_buf.length;
         /* key: */
@@ -5396,6 +5448,9 @@ static void strlib_aux_tabstr_normal(lua_State *L, int index, lmt_string_buffer 
         lmt_buffer_add_lstring(out, text_buf.buffer + entries[0].offset, entries[0].len);
     } else if (nofentries > 1) {
         tabstr_entry *sort_list = (tabstr_entry *) lmt_memory_malloc(nofentries * sizeof(tabstr_entry));
+        if (! sort_list) {
+            luaL_error(L, "not enough memory");
+        }
         for (int i = 0; i < nofentries; i++) {
             sort_list[i].str = text_buf.buffer + entries[i].offset;
             sort_list[i].len = entries[i].len;
@@ -5454,7 +5509,12 @@ static int strlib_tabstr_flat(lua_State *L)
     while (lua_next(L, 1) != 0) {
         if (nofentries >= maxentries) {
             maxentries *= 2;
-            entries = (tabstr_item *) lmt_memory_realloc(entries, maxentries * sizeof(tabstr_item));
+            { tabstr_item *new_entries = (tabstr_item *) lmt_memory_realloc(entries, maxentries * sizeof(tabstr_item));
+            if (! new_entries) {
+                lmt_memory_free(entries);
+                luaL_error(L, "not enough memory");
+            }
+            entries = new_entries; }
         }
         size_t start_off = text_buf.length;
         tabstr_add_value_string_raw(L, -2, &text_buf);
@@ -5471,6 +5531,9 @@ static int strlib_tabstr_flat(lua_State *L)
         lmt_buffer_add_lstring(&out, text_buf.buffer + entries[0].offset, entries[0].len);
     } else if (nofentries > 1) {
         tabstr_entry *sort_list = (tabstr_entry *) lmt_memory_malloc(nofentries * sizeof(tabstr_entry));
+        if (! sort_list) {
+            luaL_error(L, "not enough memory");
+        }
         for (int i = 0; i < nofentries; i++) {
             sort_list[i].str = text_buf.buffer + entries[i].offset;
             sort_list[i].len = entries[i].len;
@@ -5538,13 +5601,21 @@ static int strlib_tabstr_boolean(lua_State *L)
     int                maxentries = 16;
     int                nofentries = 0;
     tabstr_item       *entries    = (tabstr_item *) lmt_memory_malloc(maxentries * sizeof(tabstr_item));
+    if (! entries) {
+        luaL_error(L, "not enough memory");
+    }
     lmt_string_buffer  text_buf;
     lmt_buffer_allocate(L, &text_buf);
     lua_pushnil(L);
     while (lua_next(L, 1) != 0) {
         if (nofentries >= maxentries) {
             maxentries *= 2;
-            entries = (tabstr_item *) lmt_memory_realloc(entries, maxentries * sizeof(tabstr_item));
+            { tabstr_item *new_entries = (tabstr_item *) lmt_memory_realloc(entries, maxentries * sizeof(tabstr_item));
+            if (! new_entries) {
+                lmt_memory_free(entries);
+                luaL_error(L, "not enough memory");
+            }
+            entries = new_entries; }
         }
         size_t start_off = text_buf.length;
         tabstr_add_value_string_raw(L, -2, &text_buf);
@@ -5560,6 +5631,9 @@ static int strlib_tabstr_boolean(lua_State *L)
         lmt_buffer_add_lstring(&out, text_buf.buffer + entries[0].offset, entries[0].len);
     } else if (nofentries > 1) {
         tabstr_entry *sort_list = (tabstr_entry *) lmt_memory_malloc(nofentries * sizeof(tabstr_entry));
+        if (! sort_list) {
+            luaL_error(L, "not enough memory");
+        }
         for (int i = 0; i < nofentries; i++) {
             sort_list[i].str = text_buf.buffer + entries[i].offset;
             sort_list[i].len = entries[i].len;
@@ -5612,12 +5686,20 @@ static int strlib_sortedhash(lua_State *L)
     int maxkeys = lmt_key_default;
     int nofkeys = 0;
     lmt_serialize_sort_data *keys = (lmt_serialize_sort_data *) lmt_memory_malloc(maxkeys * sizeof(lmt_serialize_sort_data));
+    if (! keys) {
+        luaL_error(L, "not enough memory");
+    }
     /* collect all sortable keys */
     lua_pushnil(L);
     while (lua_next(L, index) != 0) {
         if (nofkeys >= maxkeys) {
             maxkeys *= 2;
-            keys = (lmt_serialize_sort_data *) lmt_memory_realloc(keys, maxkeys * sizeof(lmt_serialize_sort_data));
+            { lmt_serialize_sort_data *new_keys = (lmt_serialize_sort_data *) lmt_memory_realloc(keys, maxkeys * sizeof(lmt_serialize_sort_data));
+            if (! new_keys) {
+                lmt_memory_free(keys);
+                luaL_error(L, "not enough memory");
+            }
+            keys = new_keys; }
         }
         lmt_serialize_sort_data *sk = &keys[nofkeys];
         switch (lua_type(L, -2)) {
@@ -5747,11 +5829,19 @@ static void strlib_aux_sequenced(
         int maxkeys = lmt_key_default;
         int nofkeys = 0;
         lmt_serialize_sort_data *keys = (lmt_serialize_sort_data *) lmt_memory_malloc(maxkeys * sizeof(lmt_serialize_sort_data));
+    if (! keys) {
+        luaL_error(L, "not enough memory");
+    }
         lua_pushnil(L);
         while (lua_next(L, index) != 0) {
             if (nofkeys >= maxkeys) {
                 maxkeys *= 2;
-                keys = (lmt_serialize_sort_data *) lmt_memory_realloc(keys, maxkeys * sizeof(lmt_serialize_sort_data));
+                { lmt_serialize_sort_data *new_keys = (lmt_serialize_sort_data *) lmt_memory_realloc(keys, maxkeys * sizeof(lmt_serialize_sort_data));
+            if (! new_keys) {
+                lmt_memory_free(keys);
+                luaL_error(L, "not enough memory");
+            }
+            keys = new_keys; }
             }
             lmt_serialize_sort_data *sk = &keys[nofkeys];
             switch (lua_type(L, -2)) {

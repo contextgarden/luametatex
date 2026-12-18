@@ -185,13 +185,23 @@ static int tifflib_decode(lua_State *L)
             /* Here we use pplib helpers. */
             iof *inp = iof_filter_string_reader((const unsigned char *) source_data, source_size);
             iof *out = iof_filter_buffer_writer(remaining * 2);
+            if (! inp || ! out) {
+                if (inp) { iof_close(inp); }
+                if (out) { iof_close(out); }
+                lua_pop(L, 1);
+                return luaL_error(L, "failed to allocate tiff decompression buffer");
+            }
             lzw_decode(inp, out, LZW_DECODER_DEFAULTS);
             bytes       = out->buf;
-            accumulated = out ? iof_size(out) : 0;
-            if (inp) { iof_close(inp); }
-            if (out) { iof_close(out); }
+            accumulated = iof_size(out);
+            iof_close(inp);
+            iof_close(out);
         } else if (compression == 8) { 
             /* This is basically what we have in |lmtziplib|, copied and adapted. */
+            if (source_size > 0xFFFFFFFFULL || remaining > 0x7FFFFFFFULL) {
+                lua_pop(L, 1);
+                return luaL_error(L, "tiff strip too large");
+            }
             unsigned long target_size = (unsigned long) remaining * 2;
             buffer = (unsigned char *) lmt_memory_malloc(target_size);
             if (! buffer) {
@@ -225,11 +235,17 @@ static int tifflib_decode(lua_State *L)
             /* Here we use pplib helpers. */
             iof *inp = iof_filter_string_reader((const unsigned char *) source_data, source_size);
             iof *out = iof_filter_buffer_writer(remaining * 2);
+            if (! inp || ! out) {
+                if (inp) { iof_close(inp); }
+                if (out) { iof_close(out); }
+                lua_pop(L, 1);
+                return luaL_error(L, "failed to allocate tiff decompression buffer");
+            }
             runlength_decode(inp, out);
             bytes       = out->buf;
-            accumulated = out ? iof_size(out) : 0;
-            if (inp) { iof_close(inp); }
-            if (out) { iof_close(out); }
+            accumulated = iof_size(out);
+            iof_close(inp);
+            iof_close(out);
         } else {
             lua_pop(L, 1);
             return luaL_error(L, "unsupported TIFF compression type: %d", compression);

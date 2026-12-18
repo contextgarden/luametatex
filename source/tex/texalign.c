@@ -502,6 +502,7 @@ void tex_alignment_scan_options(void)
                     tex_aux_show_keyword_error("nofirstskip|nolastskip");
                     goto DONE;
                 }
+                break;
             case 'f':
                 if (tex_scan_mandate_keyword("firstskip", 1)) {
                     options &= ~align_option_nofirstskip;

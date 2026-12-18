@@ -26,9 +26,9 @@
 
 /*tex 
 
-    In the meantiem we added soem more than \quote {f} and \quote {g} formatting because I 
-    decided to use al this in the formatting helpers. So more might end up here. All this 
-    is rather \CONTEXT\ specific. 
+    In the meantime we added some more than \quote {f} and \quote {g} formatting because I
+    decided to use all this in the formatting helpers. So more might end up here. All this
+    is rather \CONTEXT\ specific.
 
 */
 
@@ -79,7 +79,8 @@ static inline decimal_rep_t fast_double_to_decimal(double v, bool *is_neg)
     if (v == 0.0) {
         return dec;
     }
-    // fast integer scaling to extract exact 15-17 significant decimal digits
+    // fast integer scaling to extract the exact 15 significant decimal digits (2^53 is the
+    // limit for an exact double -> uint64 conversion, so 15 digits is the safe maximum here)
     int exp10 = 0;
     // scale into normalized double range [1e14, 1e15)
     if (v >= 1e15) {
@@ -419,8 +420,8 @@ int double_to_string_r(double val, char *buf)
 }
 
 /*tex
-    We need a formatter for money and countries differ wrt command and periods. We also want to
-    seperate thousands. A |string.formatter| that we did ith |lpeg|.
+    We need a formatter for money and countries differ wrt comma and periods. We also want to
+    separate thousands. A |string.formatter| that we did with |lpeg.
 */
 
 int double_to_string_m(double val, char *buf, const char *thousand_sep, size_t thousand_sep_len, char decimal_sep)
@@ -451,8 +452,13 @@ int double_to_string_m(double val, char *buf, const char *thousand_sep, size_t t
         raw_len = render_digits(cents / 100, raw_digits);
         frac    = (uint32_t) (cents % 100);
     } else {
-        // at most 309 digits, a period and two decimals
-        raw_len = snprintf(raw_digits, sizeof(raw_digits), "%.2f", val) - 3;
+        // at most 309 digits, a period and two decimals, so this fits raw_digits
+        int ret = snprintf(raw_digits, sizeof(raw_digits), "%.2f", val);
+        if (ret < 4 || (size_t) ret >= sizeof(raw_digits)) {
+            // cannot happen for a double, but don't parse a truncated string
+            return double_to_string_f(is_neg ? -val : val, buf, 2);
+        }
+        raw_len = ret - 3;
         frac    = (uint32_t) ((raw_digits[raw_len + 1] - '0') * 10 + (raw_digits[raw_len + 2] - '0'));
     }
     int p = 0;
@@ -477,7 +483,7 @@ int double_to_string_m(double val, char *buf, const char *thousand_sep, size_t t
 }
 
 /*tex
-    Another formatter turned C, this time integer thousands seperators.
+    Another formatter turned C, this time integer thousands separators.
 */
 
 int integer_to_string_v(lua_Integer val, char *buf, const char *thousand_sep, size_t thousand_sep_len)
@@ -574,21 +580,22 @@ int scaled_to_string_pt(int32_t val, char *buf)
         buf[1] = '\0';
         return 1;
     }
-    /* obey negative values */
+    /* obey negative values (in 64 bit so INT32_MIN is safe) */
     int p = 0;
-    if (val < 0) {
+    int64_t v = val;
+    if (v < 0) {
         buf[p++] = '-';
-        val = -val;
+        v = -v;
     }
     /* fast path for exact integer multiples of 65536 (e.g., 1pt, 2pt, 10pt) */
-    int32_t integerpart = val / 65536;
-    if (val % 65536 == 0) {
-        int len = sprintf(buf + p, "%d", (int) integerpart);
+    int64_t integerpart = v / 65536;
+    if (v % 65536 == 0) {
+        int len = sprintf(buf + p, "%lld", (long long) integerpart);
         return p + len;
     }
     /* regular path for fractional dimensions */
-    int32_t remainder = (val % 65536) * 10 + 5;
-    int len = sprintf(buf + p, "%d", (int) integerpart);
+    int64_t remainder = (v % 65536) * 10 + 5;
+    int len = sprintf(buf + p, "%lld", (long long) integerpart);
     p += len;
     buf[p++] = '.';
     int delta = 10;

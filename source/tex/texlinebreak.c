@@ -2916,7 +2916,11 @@ static scaled tex_aux_try_break(
                             lmt_linebreak_state.minimum_demerits += (halfword) margin;
                         }
                     }
-                    for (halfword fit_class = default_fitness; fit_class <= tex_max_fitness(properties->fitness_classes); fit_class++) {
+                    halfword max_fitness = tex_max_fitness(properties->fitness_classes);
+                    if lmt_unlikely(max_fitness >= max_n_of_fitness_values) {
+                        max_fitness = max_n_of_fitness_values - 1; /*tex the spec node is not always revalidated */
+                    }
+                    for (halfword fit_class = default_fitness; fit_class <= max_fitness; fit_class++) {
                         if (lmt_linebreak_state.minimal_demerits[fit_class] <= lmt_linebreak_state.minimum_demerits) {
                             /*tex
 
@@ -3948,15 +3952,21 @@ static void tex_aux_fix_toddler_penalties(const line_break_properties *propertie
                 }
                 left = tex_get_specification_penalty(properties->toddler_penalties, ++done);
                 right = tex_get_specification_nepalty(properties->toddler_penalties, done);
-                penalty_amount(prev) = left;
-                penalty_amount(next) = right;
+                if (prev && node_type(prev) == penalty_node) {
+                    penalty_amount(prev) = left;
+                }
+                if (next && node_type(next) == penalty_node) {
+                    penalty_amount(next) = right;
+                }
                 if lmt_unlikely(trace) {
                     tex_print_format("%<%l[linebreak: toddler penalties %i %i fixed]\n%>", left, right);
                 }
             } else {
                 next = node_next(tail);
                 right = tex_get_specification_penalty(properties->toddler_penalties, ++done);
-                penalty_amount(next) = right;
+                if (next && node_type(next) == penalty_node) {
+                    penalty_amount(next) = right;
+                }
                 if lmt_unlikely(trace) {
                     tex_print_format("%<%l[linebreak: toddler penalty %i fixed]\n%>", right);
                 }
@@ -4041,7 +4051,7 @@ static inline int tex_aux_next_penalty_found(halfword current)
                 if (tex_has_glue_option(next, glue_option_no_auto_break)) {
                     return 1;
                 } else {
-                    next = node_prev(next);
+                    next = node_next(next); /*tex look past the glue, not back to |current| */
                     return next && node_type(next) == penalty_node && node_subtype(next) != toddler_penalty_subtype;
                 }
             case penalty_node:

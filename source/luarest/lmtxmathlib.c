@@ -369,7 +369,13 @@ static int xmathlib_remainder(lua_State *L)
 
 static int xmathlib_round(lua_State *L)
 {
-    lua_pushinteger(L, llround(luaL_checknumber(L, 1)));
+    lua_Number n = luaL_checknumber(L, 1);
+    if (isfinite(n) && n > -9223372036854775808.0 && n < 9223372036854775808.0) {
+        lua_pushinteger(L, llround(n));
+    } else {
+        /* out of range or non-finite: llround would be UB, return the float */
+        lua_pushnumber(L, n);
+    }
     return 1;
 }
 
@@ -513,6 +519,9 @@ static int xmathlib_div(lua_State *L)
         lua_Integer m = lua_tointeger(L, 2);
         if (m == 0) {
             return luaL_error(L, "attempt to divide by zero");
+        } else if (m == -1) {
+            /* n / -1 overflows for n == LUA_MININTEGER; wrap like Lua does */
+            lua_pushinteger(L, (n == LUA_MININTEGER) ? LUA_MININTEGER : -n);
         } else {
             /* C division truncates towards zero; Lua floor division rounds towards -inf */
             lua_Integer q = n / m;
@@ -539,6 +548,9 @@ static int xmathlib_mod(lua_State *L)
         lua_Integer m = lua_tointeger(L, 2);
         if (m == 0) {
             return luaL_error(L, "attempt to perform 'modulo' by zero");
+        } else if (m == -1) {
+            /* n % -1 is always 0 and must not overflow for n == LUA_MININTEGER */
+            lua_pushinteger(L, 0);
         } else {
             /* Lua integer modulo behavior */
             lua_Integer r = n % m;

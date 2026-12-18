@@ -75,23 +75,10 @@ static void enginelib_splitnames(void)
 {
     /* Preserve context/mtxrun aliases while normalizing the path. */
     char *p = aux_utf8_expandpath(lmt_environment_state.ownpath); /*tex We need to make copies! */
-    /*
-        We loose some here but not enough to worry about. Maybe eventually we will use our own
-        |basename| and |dirname| anyway. I need to check if all are set to something we can 
-        indeed free. 
-    */
-    /*
-    if (lmt_environment_state.ownbase) { lmt_memory_free(lmt_environment_state.ownbase); }
-    if (lmt_environment_state.ownname) { lmt_memory_free(lmt_environment_state.ownbase); }
-    if (lmt_environment_state.ownpath) { lmt_memory_free(lmt_environment_state.ownbase); }
-    if (lmt_environment_state.ownlink) { lmt_memory_free(lmt_environment_state.ownlink); }
-    */
-    /* */
-    lmt_environment_state.ownbase = aux_basename(lmt_memory_strdup(p));
     lmt_environment_state.ownname = aux_basename(lmt_memory_strdup(p));
+    lmt_environment_state.ownbase = lmt_memory_strdup(lmt_environment_state.ownname); /* same, before the extension is cut */
     lmt_environment_state.ownpath = aux_dirname(lmt_memory_strdup(p)); /* We could use p and not free later, but this is cleaner. */
-    lmt_environment_state.ownlink = aux_utf8_readlink(lmt_environment_state.ownpath); 
-    /* */
+    lmt_environment_state.ownlink = aux_utf8_readlink(lmt_environment_state.ownpath);
     for (size_t i = 0; i < strlen(lmt_environment_state.ownname); i++) {
         if (lmt_environment_state.ownname[i] == '.') {
             lmt_environment_state.ownname[i] = '\0';
@@ -578,8 +565,10 @@ static void enginelib_parse_options(void)
         } else {
             /*tex We check for some suffixes first. */
             firstfile = lmt_memory_strdup(lmt_environment_state.argv[lmt_environment_state.npos]);
+            size_t firstlen = strlen(firstfile);
             for (int i = 0; suffixes[i]; i++) {
-                if (strstr(firstfile, suffixes[i]) == firstfile + strlen(firstfile) - 4){
+                size_t slen = strlen(suffixes[i]);
+                if (firstlen > slen && firstfile[firstlen - slen - 1] == '.' && strcmp(firstfile + firstlen - slen, suffixes[i]) == 0) {
                     if (lmt_engine_state.startup_filename) {
                         lmt_memory_free(firstfile);
                     } else {
@@ -601,8 +590,14 @@ static void enginelib_parse_options(void)
   DONE:
     /*tex Finalize the input filename. */
     if (lmt_environment_state.input_name) {
-        /* probably not ok */
-        lmt_environment_state.argv[lmt_environment_state.npos] = enginelib_normalize_quotes(lmt_environment_state.input_name, "argument");
+        char *normalized = enginelib_normalize_quotes(lmt_environment_state.input_name, "argument");
+        if (normalized) {
+# ifdef _WIN32
+            /*tex On Windows the argv strings were allocated by |aux_utf8_setargv|. */
+            lmt_memory_free(lmt_environment_state.argv[lmt_environment_state.npos]);
+# endif
+            lmt_environment_state.argv[lmt_environment_state.npos] = normalized;
+        }
     }
 }
 
@@ -646,7 +641,7 @@ static void enginelib_update_options(void)
     }
     tex_engine_get_config_boolean("blockshebang", &blockshebang);
     if (blockshebang >= 0) {
-        lmt_engine_state.permit_shebang = load_shebang_blocked;
+        lmt_engine_state.permit_shebang = blockshebang ? load_shebang_blocked : load_shebang_enabled;
     }
 }
 

@@ -52,7 +52,10 @@ static int bitsetlib_aux_new(lua_State *L, int zero_based)
 {
     int     max   = lmt_optinteger(L, 1, 64);
     int     dflt  = lua_toboolean(L, 2);
-    size_t  bytes = (max + 7) / 8;
+    if (max <= 0) {
+        return luaL_error(L, "invalid bitset size %d", max);
+    }
+    size_t  bytes = ((size_t) max + 7) / 8;
     bitset *b     = lua_newuserdatauv(L, sizeof(bitset) + bytes, 0);
     if (b) {
         luaL_setmetatable(L, BITSET_METATABLE_INSTANCE);
@@ -327,6 +330,9 @@ static int bitsetlib_asstring(lua_State *L)
     if (b) {
         luaL_Buffer buffer;
         int step    = lmt_optinteger(L, 2, b->max + 1);
+        if (step < 1) {
+            step = 1;
+        }
         int n       = 0;
         int min_idx = BITSET_MIN_INDEX(b);
         int max_idx = BITSET_MAX_INDEX(b);

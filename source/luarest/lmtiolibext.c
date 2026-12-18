@@ -1545,7 +1545,7 @@ static int siolib_readcline(lua_State *L)
         return 2;
     }
   BAD:
-    siolib_done(L, mode, 1);
+    siolib_done(L, mode, 0);
     lua_pushnil(L);
  // lua_pushinteger(L, p + 1);
  // return 2;
@@ -1617,14 +1617,14 @@ static int siolib_readcstring(lua_State *L)
             siolib_done(L, mode, n + 1);
             lua_pushlstring(L, &s[i], n);
         } else {
-            siolib_done(L, mode, 1);
+            siolib_done(L, mode, 0);
             lua_pushliteral(L, "");
         }
         lua_pushinteger(L, p + 1);
         return 2;
     }
   BAD:
-    siolib_done(L, mode, 1);
+    siolib_done(L, mode, 0);
     lua_pushnil(L);
  // lua_pushinteger(L, p + 1);
  // return 2;
@@ -1636,11 +1636,15 @@ static int siolib_readcstring(lua_State *L)
 static int fiolib_readnstring(lua_State *L)
 {
     FILE *f = lmt_valid_file(L);
-    size_t n = (size_t) luaL_checkinteger(L, 2);
     if (! f) {
         lua_pushnil(L);
         return 1;
     }
+    lua_Integer ni = luaL_checkinteger(L, 2);
+    if (ni < 0) {
+        ni = 0;
+    }
+    size_t n = (size_t) ni;
     luaL_Buffer buf;
     char *b = luaL_buffinitsize(L, &buf, n);
     size_t bytes_read = lmt_fread(b, 1, n, f);
@@ -1662,7 +1666,7 @@ static int siolib_readnstring(lua_State *L)
     size_t p, l;
     int mode;
     const char *s = siolib_okay(L, 0, &p, &l, &mode);
-    lua_Integer max_n = luaL_checkinteger(L, 2);
+    lua_Integer max_n = luaL_checkinteger(L, mode == mode_table ? 2 : 3);
     if (s) {
         size_t i = p;
         size_t n = 0;
@@ -1682,13 +1686,13 @@ static int siolib_readnstring(lua_State *L)
             siolib_done(L, mode, consumed);
             lua_pushlstring(L, &s[i], n);
         } else {
-            siolib_done(L, mode, 1);
+            siolib_done(L, mode, 0);
             lua_pushliteral(L, "");
         }
         lua_pushinteger(L, p + 1);
         return 2;
     }
-    siolib_done(L, mode, 1);
+    siolib_done(L, mode, 0);
     lua_pushnil(L);
     return 1;
 }

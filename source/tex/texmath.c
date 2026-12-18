@@ -650,7 +650,11 @@ halfword tex_size_of_style(halfword style)
 
 halfword tex_math_style_variant(halfword style, halfword parameter)
 {
-    return ((unsigned int) tex_get_math_parameter(style,parameter,NULL) >> (4 * (7 - style))) & 0xF;
+    if lmt_unlikely(style > 7) {
+        style = 7; /*tex avoid a negative shift for the unset sentinel and worse */
+    }
+    halfword variant = ((unsigned int) tex_get_math_parameter(style,parameter,NULL) >> (4 * (7 - style))) & 0xF;
+    return variant > 7 ? 7 : variant; /*tex only 0..7 are valid styles */
 }
 
 static inline halfword tex_aux_normalize_math_class(halfword cls)
@@ -819,7 +823,7 @@ void tex_def_math_parameter(int style, int param, scaled value, int level, int i
         if (level <= 1) {
             if (math_parameter_value_type(param) == math_muglue_parameter) {
                 sa_get_item_8(lmt_math_state.par_head, (param + (math_parameter_max_range * style)), &item1, &item2);
-                if (item2.int_value == indirect_math_regular && item1.int_value > thick_muskip_code) {
+                if (item2.int_value == indirect_math_regular && item1.int_value > thick_muskip_code && tex_valid_node(item1.int_value)) {
                     if (lmt_node_memory_state.nodesizes[item1.int_value]) {
                         tex_free_node(item1.int_value, glue_spec_size);
                     }
@@ -1091,8 +1095,7 @@ static void tex_aux_unsave_math_parameter_data(int gl)
                 if (math_parameter_value_type(param) == math_muglue_parameter) {
                     sa_tree_item item1, item2;
                     sa_get_item_8(lmt_math_state.par_head, item.code, &item1, &item2);
-                    if (item2.int_value == indirect_math_regular && item1.int_value > thick_muskip_code) {
-                     /* if (tex_valid_node(item1.int_value)) { */
+                    if (item2.int_value == indirect_math_regular && item1.int_value > thick_muskip_code && tex_valid_node(item1.int_value)) {
                         if (lmt_node_memory_state.nodesizes[item1.int_value]) {
                             // printf("HERE 2.1: %i %i / %i %i / %i\n",item2.int_value,item1.int_value, item.value_1.int_value, item.value_2.int_value, node_type(item1.int_value));
                             tex_free_node(item1.int_value, glue_spec_size);

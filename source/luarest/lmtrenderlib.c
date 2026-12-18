@@ -456,7 +456,7 @@ static void build_mapper(
     glyph_mapper            *m
 )
 {
-    m->padding = options->padding < 0 ? 0 : options->padding;
+    m->padding = options->padding < 0 ? 0 : (options->padding > 1024 ? 1024 : options->padding);
     m->flip_y  = options->flip_y;
     m->xoff    = isfinite(options->xoff) ? options->xoff : 0.0;
     m->yoff    = isfinite(options->yoff) ? options->yoff : 0.0;
@@ -628,6 +628,20 @@ static int glyph_hit_cmp_x(const void *a, const void *b)
         return  1;
     }
     return 0;
+}
+
+/*tex Clamp a double to int range before casting (a plain cast is UB out of range). */
+static inline int renderlib_clamp_to_int(double d)
+{
+    if (! isfinite(d)) {
+        return 0;
+    } else if (d >= (double) INT_MAX) {
+        return INT_MAX;
+    } else if (d <= (double) INT_MIN) {
+        return INT_MIN;
+    } else {
+        return (int) d;
+    }
 }
 
 static int glyph_init_subpixel_grid(glyph_scratch *s, int grid)
@@ -1209,6 +1223,7 @@ static bytemap_data *alloc_bytemap_userdata(lua_State *L, int nx, int ny, int nz
     }
     lua_get_metatablelua(bytemap_instance);
     lua_setmetatable(L, -2);
+    memset(bm, 0, sizeof(bytemap_data)); /* userdata is uninitialized: no stale data pointer */
     bytemap_allocate(bm, nx, ny, nz, NULL);
     if (! bm->data) {
         lua_pop(L, 1);
@@ -1295,8 +1310,8 @@ static int renderlib_glyph(lua_State *L)
         return 0;
     }
 
-    int grid  = options.grid  < 1 ? 1 : options.grid;
-    int steps = options.steps < 1 ? 1 : options.steps;
+    int grid  = options.grid  < 1 ? 1 : (options.grid  > 64   ? 64   : options.grid);
+    int steps = options.steps < 1 ? 1 : (options.steps > 1024 ? 1024 : options.steps);
 
     glyph_scratch scratch;
     glyph_scratch_init(&scratch);
@@ -1545,7 +1560,7 @@ static int renderlib_scorepair(lua_State *L)
 
     int w1  = bm1->nx;
     int w2  = bm2->nx;
-    int dx2 = (int) floor(adv1 * scale + kern * scale + origin_shift_px + 0.5);
+    int dx2 = renderlib_clamp_to_int(floor(adv1 * scale + kern * scale + origin_shift_px + 0.5));
 
     /* the canvas holds the left glyph and the right one at this kern */
 
@@ -1725,7 +1740,7 @@ static int renderlib_heatmap(lua_State *L)
     int           options_idx    = (lua_type(L, 2) == LUA_TTABLE) ? 2 : 0;
     double        ink_threshold  = lua_opt_field_num(L, options_idx, "ink_threshold", 0.25);
     double        radius         = lua_opt_field_num(L, options_idx, "radius", 12.0);
-    int           opt_h          = (int) lround(lua_opt_field_num(L, options_idx, "target_height", 0.0));
+    int           opt_h          = renderlib_clamp_to_int(lround(lua_opt_field_num(L, options_idx, "target_height", 0.0)));
     unsigned char threshold_byte = (unsigned char) lround(fmax(0.0, fmin(1.0, ink_threshold)) * 255.0);
 
     int min_x_px = 0;
@@ -1745,7 +1760,7 @@ static int renderlib_heatmap(lua_State *L)
             bytemap_data *bm = bytemaplib_valid(L, -1);
             lua_pop(L, 1);
             if (bm && bm->data && bm->nx > 0 && bm->ny > 0) {
-                int x_px = (int) lround(lua_opt_field_num(L, -1, "x_px", 0.0));
+                int x_px = renderlib_clamp_to_int(lround(lua_opt_field_num(L, -1, "x_px", 0.0)));
                 if (x_px < min_x_px) {
                     min_x_px = x_px;
                 }
@@ -1799,7 +1814,7 @@ static int renderlib_heatmap(lua_State *L)
             bytemap_data *bm = bytemaplib_valid(L, -1);
             lua_pop(L, 1);
             if (bm && bm->data && bm->nx > 0 && bm->ny > 0) {
-                int x_px   = (int) lround(lua_opt_field_num(L, -1, "x_px", 0.0));
+                int x_px   = renderlib_clamp_to_int(lround(lua_opt_field_num(L, -1, "x_px", 0.0)));
                 int ox     = x_px + shift_x;
                 int s      = bm->nz > 0 ? bm->nz : 1;
                 int copy_h = bm->ny < height ? bm->ny : height;
@@ -1880,7 +1895,7 @@ static double eval_kern_against_field(
     double             *out_distance,
     double             *out_coupling)
 {
-    int dx2 = (int) floor(adv1 * scale + kern * scale + origin_shift_px + 0.5);
+    int dx2 = renderlib_clamp_to_int(floor(adv1 * scale + kern * scale + origin_shift_px + 0.5));
 
     double min_distance = INFINITY;
     double coupling_sum = 0.0;
@@ -1957,11 +1972,13 @@ static int renderlib_scankern(lua_State *L)
     if (coarse_step <= 0.0) { coarse_step = 20.0; }
     if (fine_step   <= 0.0) { fine_step   = 5.0;  }
 
-    if (k_max < k_min) { 
-        double tmp = k_min; 
-        k_min = k_max; 
-        k_max = tmp; 
+    if (k_max < k_min) {
+        double tmp = k_min;
+        k_min = k_max;
+        k_max = tmp;
     }
+    if (k_min < -1e6) { k_min = -1e6; }
+    if (k_max >  1e6) { k_max =  1e6; }
 
     int    has_edge_depth = 0;
     double edge_depth_px  = 0.0;
@@ -2101,7 +2118,9 @@ static int renderlib_scankern(lua_State *L)
     double best_coup  = 0.0;
 
     /* Coarse pass: only kerns where the inks stay apart (no overlap, at least the gap) */
-    for (double k = k_min; n_samples > 0 && k <= k_max + 1e-9; k += coarse_step) {
+    int coarse_count = 0;
+    for (double k = k_min; n_samples > 0 && k <= k_max + 1e-9 && coarse_count < 100000; k += coarse_step) {
+        coarse_count++;
         double dist = 0.0;
         double coup = 0.0;
         double sc   = eval_kern_against_field(
@@ -2119,7 +2138,9 @@ static int renderlib_scankern(lua_State *L)
         double fine_from = fmax(k_min, seed_k - coarse_step);
         double fine_to   = fmin(k_max, seed_k + coarse_step);
         best_score = INFINITY;
-        for (double k = fine_from; k <= fine_to + 1e-9; k += fine_step) {
+        int fine_count = 0;
+        for (double k = fine_from; k <= fine_to + 1e-9 && fine_count < 100000; k += fine_step) {
+            fine_count++;
             double dist = 0.0;
             double coup = 0.0;
             double sc   = eval_kern_against_field(

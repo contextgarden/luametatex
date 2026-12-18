@@ -64,9 +64,11 @@ bool tex_room_in_buffer(int top)
                     }
                 }
                 if (top > lmt_fileio_state.io_buffer_data.allocated) {
-                    lmt_fileio_state.io_buffer_data.allocated = top;
                     tmp = aux_reallocate_array(lmt_fileio_state.io_buffer, sizeof(unsigned char), top, reserved_io_buffer_slots);
-                    lmt_fileio_state.io_buffer = tmp;
+                    if (tmp) {
+                        lmt_fileio_state.io_buffer_data.allocated = top;
+                        lmt_fileio_state.io_buffer = tmp;
+                    }
                 }
             }
             lmt_run_memory_callback("buffer", tmp ? 1 : 0);

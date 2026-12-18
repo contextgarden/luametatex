@@ -749,7 +749,9 @@ void tex_initialize_mvl_state(void)
     } else {
         tex_overflow_error("mvl", lmt_mvl_state.mvl_data.minimum);
     }
-    tex_aux_reset_mvl(0);
+    for (int i = 0; i <= lmt_mvl_state.mvl_data.top; i++) {
+        tex_aux_reset_mvl(i);
+    }
     lmt_mvl_state.slot = 0;
 }
 
@@ -777,9 +779,10 @@ static int tex_valid_mvl_id(halfword n)
         }
         tmp = aux_reallocate_array(lmt_mvl_state.mvl, sizeof(list_state_record), top, 1); // 1 slack reserved_mvl_slots
         if (tmp) {
-            size_t extra = ((size_t) top - lmt_mvl_state.mvl_data.top) * sizeof(list_state_record);
-            memset(&tmp[lmt_mvl_state.mvl_data.top + 1], 0, extra);
             lmt_mvl_state.mvl = tmp;
+            for (int i = lmt_mvl_state.mvl_data.top + 1; i <= top; i++) {
+                tex_aux_reset_mvl(i);
+            }
             lmt_mvl_state.mvl_data.allocated = top;
             lmt_mvl_state.mvl_data.top = top;
             lmt_mvl_state.mvl_data.ptr = n;
@@ -1030,7 +1033,9 @@ int tex_appended_mvl(halfword context, halfword boundary)
                         break;
                     } else { 
                         halfword following = node_next(first);
-                        node_prev(following) = null;
+                        if (following) {
+                            node_prev(following) = null;
+                        }
                         tex_flush_node(first);
                         first = following;
                     }

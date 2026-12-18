@@ -148,14 +148,20 @@ static int kdtreelib_delete(lua_State *L)
                 .x = lua_tonumber(L, 2),
                 .y = lua_tonumber(L, 3),
             };
-            t->root2d = kd2_delete(t->root, &p);
+            if (kd2_found(t->root, &p)) {
+                t->root2d = kd2_delete(t->root, &p);
+                t->size--;
+            }
         } else {
             kd3_point_data p = (kd3_point_data) {
                 .x = lua_tonumber(L, 2),
                 .y = lua_tonumber(L, 3),
                 .z = lua_tonumber(L, 4),
             };
-            t->root3d = kd3_delete(t->root, &p);
+            if (kd3_found(t->root, &p)) {
+                t->root3d = kd3_delete(t->root, &p);
+                t->size--;
+            }
         }
     }
     return 0;
@@ -279,7 +285,7 @@ static void kd2_iterator_initialize(kd2_iterator *iterator, kd2_node root)
 {
     iterator->top = -1;
     iterator->current = root;
-    while (iterator->current) {
+    while (iterator->current && iterator->top < iterator_stack_size - 1) {
         iterator->stack[++iterator->top] = iterator->current;
         iterator->current = iterator->current->left;
     }
@@ -289,7 +295,7 @@ static void kd3_iterator_initialize(kd3_iterator *iterator, kd3_node root)
 {
     iterator->top = -1;
     iterator->current = root;
-    while (iterator->current) {
+    while (iterator->current && iterator->top < iterator_stack_size - 1) {
         iterator->stack[++iterator->top] = iterator->current;
         iterator->current = iterator->current->left;
     }
@@ -302,7 +308,7 @@ static kd2_node kd2_iterator_next(kd2_iterator *iterator)
     } else {
         kd2_node node = iterator->stack[iterator->top--];
         kd2_node temp = node->right;
-        while (temp) {
+        while (temp && iterator->top < iterator_stack_size - 1) {
             iterator->stack[++iterator->top] = temp;
             temp = temp->left;
         }
@@ -317,7 +323,7 @@ static kd3_node kd3_iterator_next(kd3_iterator *iterator)
     } else {
         kd3_node node = iterator->stack[iterator->top--];
         kd3_node temp = node->right;
-        while (temp) {
+        while (temp && iterator->top < iterator_stack_size - 1) {
             iterator->stack[++iterator->top] = temp;
             temp = temp->left;
         }
@@ -331,8 +337,8 @@ static int kdtreelib2_next(lua_State *L)
     kd2_node      node     = kd2_iterator_next(iterator);
     if (node) {
         lua_pushinteger(L, node->point.index);
-        lua_pushinteger(L, node->point.x);
-        lua_pushinteger(L, node->point.y);
+        lua_pushnumber(L, node->point.x);
+        lua_pushnumber(L, node->point.y);
         if (node->point.axis) {
             lua_pushinteger(L, node->point.axis);
             return 4;
@@ -350,9 +356,9 @@ static int kdtreelib3_next(lua_State *L)
     kd3_node      node     = kd3_iterator_next(iterator);
     if (node) {
         lua_pushinteger(L, node->point.index);
-        lua_pushinteger(L, node->point.x);
-        lua_pushinteger(L, node->point.y);
-        lua_pushinteger(L, node->point.z);
+        lua_pushnumber(L, node->point.x);
+        lua_pushnumber(L, node->point.y);
+        lua_pushnumber(L, node->point.z);
         if (node->point.axis) {
             lua_pushinteger(L, node->point.axis);
             return 5;
@@ -506,9 +512,17 @@ static int compare_points_y(const void *a, const void *b)
 
 static kd2_node kdtreelib_aux_weighted(int * list, int size, int depth)
 {
+    if (size <= 0) {
+        return NULL;
+    }
     int axis   = (depth % 2) + 1;
     int *left  = lmt_memory_malloc(size * sizeof(int));
     int *right = lmt_memory_malloc(size * sizeof(int));
+    if (! left || ! right) {
+        lmt_memory_free(left);
+        lmt_memory_free(right);
+        return NULL;
+    }
     int m      = floor((size + 1) / 2);
  // int m      = (size + 1) / 2;
     int l      = 0;
@@ -529,10 +543,17 @@ static kd2_node kdtreelib_aux_weighted(int * list, int size, int depth)
         memcpy(&right[r], &list[m], (size - m) * sizeof(list[0])); r += size - m;
     */
     kd2_node temp = (kd2_node) lmt_memory_malloc(sizeof(kd2_node_data)); /* maybe union index/axis */
+    if (! temp) {
+        lmt_memory_free(left);
+        lmt_memory_free(right);
+        return NULL;
+    }
     temp->point.index = list[m-1];
     temp->point.axis  = axis;
     temp->left  = l > 0 ? kdtreelib_aux_weighted(left,  l, depth + 1) : NULL;
     temp->right = r > 0 ? kdtreelib_aux_weighted(right, r, depth + 1) : NULL;
+    lmt_memory_free(left);
+    lmt_memory_free(right);
     if (sort_points) {
         temp->point.x = sort_points->data[temp->point.index-1].x;
         temp->point.y = sort_points->data[temp->point.index-1].y;
@@ -543,8 +564,6 @@ static kd2_node kdtreelib_aux_weighted(int * list, int size, int depth)
         }
         lua_pop(sort_lua, 1);
     }
-    lmt_memory_free(left);
-    lmt_memory_free(right);
     return temp;
 }
 
@@ -583,7 +602,10 @@ static int kdtreelib_newweighted(lua_State *L)
             case LUA_TTABLE:
                 {
                     int size  = (int) lua_rawlen(L, 1);
-                    int *list = lmt_memory_malloc(size * sizeof(int));
+                    int *list = size > 0 ? (int *) lmt_memory_malloc(size * sizeof(int)) : NULL;
+                    if (size > 0 && ! list) {
+                        return luaL_error(L, "not enough memory");
+                    }
                     for (int i = 0; i < size; i++) {
                         list[i] = i + 1;
                     }

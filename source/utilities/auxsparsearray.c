@@ -68,26 +68,26 @@ void *sa_fatal_error(void)
 
 void *sa_malloc_array(int recordsize, int size)
 {
-    int allocated = recordsize * size;
-    lmt_sparse_state.sparse_data.allocated += allocated;
-    void *result = lmt_memory_malloc((size_t) allocated);
+    size_t allocated = (size_t) recordsize * (size_t) size;
+    lmt_sparse_state.sparse_data.allocated += (int) allocated;
+    void *result = lmt_memory_malloc(allocated);
     return result ? result : sa_fatal_error();
 }
 
 void *sa_realloc_array(void *p, int recordsize, int size, int step)
 {
-    int deallocated = recordsize * size;
-    int allocated = recordsize * (size + step);
-    lmt_sparse_state.sparse_data.allocated += (allocated - deallocated);
-    void *result = lmt_memory_realloc(p, (size_t) allocated);
+    size_t deallocated = (size_t) recordsize * (size_t) size;
+    size_t allocated   = (size_t) recordsize * (size_t) (size + step);
+    lmt_sparse_state.sparse_data.allocated += (int) (allocated - deallocated);
+    void *result = lmt_memory_realloc(p, allocated);
     return result ? result : sa_fatal_error();
 }
 
 void *sa_calloc_array(int recordsize, int size)
 {
-    int allocated = recordsize * size;
-    lmt_sparse_state.sparse_data.allocated += allocated;
-    void *result = lmt_memory_calloc((size_t) size, recordsize);
+    size_t allocated = (size_t) recordsize * (size_t) size;
+    lmt_sparse_state.sparse_data.allocated += (int) allocated;
+    void *result = lmt_memory_calloc((size_t) size, (size_t) recordsize);
     return result ? result : sa_fatal_error();
 }
 
@@ -98,6 +98,15 @@ void sa_wipe_array(void *head, int recordsize, int size)
 
 void *sa_free_array(void *p)
 {
+    lmt_memory_free(p);
+    return NULL;
+}
+
+/*tex Like |sa_free_array| but also keeps the allocation statistic honest. */
+
+void *sa_free_array_sized(void *p, int recordsize, int size)
+{
+    lmt_sparse_state.sparse_data.allocated -= recordsize * size;
     lmt_memory_free(p);
     return NULL;
 }
@@ -398,7 +407,7 @@ int sa_get_item_n(const sa_tree head, int n)
 void sa_clear_stack(const sa_tree a)
 {
     if (a) {
-        a->stack = sa_free_array(a->stack);
+        a->stack = sa_free_array_sized(a->stack, sizeof(sa_stack_item), a->sa_stack_size);
         a->sa_stack_ptr = 0;
         a->sa_stack_size = a->sa_stack_step;
     }
@@ -409,14 +418,23 @@ void sa_destroy_tree(sa_tree a)
     if (a) {
         for (int h = 0; h < LMT_SA_HIGHPART; h++) {
             if (a->tree[h]) {
-                for (int m = 0; m < LMT_SA_MIDPART; m++) {
-                    a->tree[h][m] = sa_free_array(a->tree[h][m]);
+                /*tex The low array size depends on the packing. */
+                int slide = LMT_SA_LOWPART;
+                switch (a->bytes) {
+                    case 0: slide = sa_index_8(LMT_SA_LOWPART); break;
+                    case 1: slide = sa_index_4(LMT_SA_LOWPART); break;
+                    case 2: slide = sa_index_2(LMT_SA_LOWPART); break;
+                    case 4: slide = sa_index_1(LMT_SA_LOWPART); break;
+                    case 8: slide = sa_index_0(LMT_SA_LOWPART); break;
                 }
-                a->tree[h] = sa_free_array(a->tree[h]);
+                for (int m = 0; m < LMT_SA_MIDPART; m++) {
+                    a->tree[h][m] = sa_free_array_sized(a->tree[h][m], sizeof(sa_tree_item), slide);
+                }
+                a->tree[h] = sa_free_array_sized(a->tree[h], sizeof(sa_tree_item *), LMT_SA_MIDPART);
             }
         }
-        a->stack = sa_free_array(a->stack);
-        sa_free_array(a);
+        a->stack = sa_free_array_sized(a->stack, sizeof(sa_stack_item), a->sa_stack_size);
+        sa_free_array_sized(a, sizeof(sa_tree_head), 1);
     }
 }
 
@@ -464,7 +482,7 @@ sa_tree sa_copy_tree(const sa_tree b)
 
 sa_tree sa_new_tree(int identifier, int stacksize, int stackstep, int bytes, const sa_tree_item dflt)
 {
-    sa_tree_head *a = (sa_tree_head *) lmt_memory_malloc(sizeof(sa_tree_head));
+    sa_tree_head *a = (sa_tree_head *) sa_malloc_array(sizeof(sa_tree_head), 1);
     a->dflt = dflt;
     a->stack = NULL;
     sa_wipe_array(a->tree, sizeof(sa_tree_item *), LMT_SA_HIGHPART);
@@ -666,6 +684,7 @@ sa_tree sa_undump_tree(undumpstream f)
     a->stack = sa_calloc_array(sizeof(sa_stack_item), a->sa_stack_size);
     a->sa_stack_ptr = 0;
     sa_wipe_array(a->tree, sizeof(sa_tree_item *), LMT_SA_HIGHPART);
+    a->bytes = 4; /*tex Old formats without a marker are 4-byte. */
     /*tex The marker: */
     undump_uchar(f, marker);
     if (marker != 0) {

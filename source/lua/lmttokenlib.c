@@ -1114,6 +1114,10 @@ static int tokenlib_scan_float_indeed(lua_State *L, int exponent, int hexadecima
             luaL_addchar(&b, (unsigned char) cur_chr);
         } else if (tex_token_is_digit(cur_tok)) {
             luaL_addchar(&b, (unsigned char) cur_chr);
+        } else {
+            /*tex Don't swallow the token after the exponent marker. */
+            tex_back_input(cur_tok);
+            goto DONE;
         }
         while (1) {
             tex_get_x_token();
@@ -1178,6 +1182,10 @@ static int tokenlib_scan_float_indeed(lua_State *L, int exponent, int hexadecima
             luaL_addchar(&b, (unsigned char) cur_chr);
         } else if (tex_token_is_xdigit(cur_tok)) {
             luaL_addchar(&b, (unsigned char) cur_chr);
+        } else {
+            /*tex Don't swallow the token after the exponent marker. */
+            tex_back_input(cur_tok);
+            goto DONE;
         }
         while (1) {
             tex_get_x_token();

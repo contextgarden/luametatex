@@ -193,9 +193,18 @@ static void tex_aux_undump_preamble(undumpstream f)
     if (x != number_tex_commands) {
         goto BAD;
     }
-    undump_int(f, lmt_hash_state.hash_data.allocated);
-    undump_int(f, lmt_hash_state.hash_data.ptr);
-    undump_int(f, lmt_hash_state.hash_data.top);
+    {
+        int hash_allocated, hash_ptr, hash_top;
+        undump_int(f, hash_allocated);
+        undump_int(f, hash_ptr);
+        undump_int(f, hash_top);
+        if (hash_allocated < 0 || hash_ptr < 0 || hash_top < eqtb_size || hash_top == INT_MAX || hash_ptr > hash_top) {
+            goto BAD;
+        }
+        lmt_hash_state.hash_data.allocated = hash_allocated;
+        lmt_hash_state.hash_data.ptr       = hash_ptr;
+        lmt_hash_state.hash_data.top       = hash_top;
+    }
     /*tex
         We can consider moving all these allocators to the start instead of this exception.
     */

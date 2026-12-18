@@ -80,7 +80,7 @@ bool tex_show_adjust_record(void)
             tex_print_format("attrlist %i, depth before %p, depth after %p", saved_value_1(0), saved_value_2(0), saved_value_3(0));
             break;
        case saved_record_2:
-            tex_print_format("target %i", saved_value_1(0));
+            tex_print_format("target %i", saved_value_2(0));
             break;
        default: 
             return false;

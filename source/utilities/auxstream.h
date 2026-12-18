@@ -52,7 +52,8 @@ typedef FILE *dumpstream;
 
     # define undump_items(u,p,item_size,nitems) do { \
         size_t _n_ = (size_t) (item_size) * (nitems); \
-        if lmt_unlikely((u)->ptr + _n_ > (u)->end) { \
+        /*tex compare via remaining space, so the check itself cannot overflow */ \
+        if lmt_unlikely(_n_ / (size_t) (item_size) != (size_t) (nitems) || _n_ > (size_t) ((u)->end - (u)->ptr)) { \
             tex_fatal_undump_error("truncated file"); \
         } \
         memcpy((void *) (p), (u)->ptr, _n_); \
@@ -61,7 +62,7 @@ typedef FILE *dumpstream;
 
     # define undump_scalar(u,x) do { \
         size_t _n_ = sizeof(x); \
-        if lmt_unlikely((u)->ptr + _n_ > (u)->end) { \
+        if lmt_unlikely(_n_ > (size_t) ((u)->end - (u)->ptr)) { \
             tex_fatal_undump_error("truncated file"); \
         } \
         memcpy((void *) &(x), (u)->ptr, _n_); \

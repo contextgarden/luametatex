@@ -104,14 +104,12 @@ static int statslib_texstate(lua_State *L)
         + (lua_Integer) lmt_string_pool_state .string_body_data    .allocated * (lua_Integer) lmt_string_pool_state .string_body_data    .itemsize + lmt_string_pool_state .string_body_data    .extra
         + (lua_Integer) lmt_node_memory_state .nodes_data          .allocated * (lua_Integer) lmt_node_memory_state .nodes_data          .itemsize + lmt_node_memory_state .nodes_data          .extra
         + (lua_Integer) lmt_token_memory_state.tokens_data         .allocated * (lua_Integer) lmt_token_memory_state.tokens_data         .itemsize + lmt_token_memory_state.tokens_data         .extra
-        + (lua_Integer) lmt_fileio_state      .io_buffer_data      .allocated * (lua_Integer) lmt_fileio_state      .io_buffer_data      .itemsize + lmt_fileio_state      .io_buffer_data      .extra
         + (lua_Integer) lmt_input_state       .input_stack_data    .allocated * (lua_Integer) lmt_input_state       .input_stack_data    .itemsize + lmt_input_state       .input_stack_data    .extra
         + (lua_Integer) lmt_input_state       .in_stack_data       .allocated * (lua_Integer) lmt_input_state       .in_stack_data       .itemsize + lmt_input_state       .in_stack_data       .extra
         + (lua_Integer) lmt_nest_state        .nest_data           .allocated * (lua_Integer) lmt_nest_state        .nest_data           .itemsize + lmt_nest_state        .nest_data           .extra
         + (lua_Integer) lmt_input_state       .parameter_stack_data.allocated * (lua_Integer) lmt_input_state       .parameter_stack_data.itemsize + lmt_input_state       .parameter_stack_data.extra
         + (lua_Integer) lmt_save_state        .save_stack_data     .allocated * (lua_Integer) lmt_save_state        .save_stack_data     .itemsize + lmt_save_state        .save_stack_data     .extra
         + (lua_Integer) lmt_hash_state        .hash_data           .allocated * (lua_Integer) lmt_hash_state        .hash_data           .itemsize + lmt_hash_state        .hash_data           .extra
-        + (lua_Integer) lmt_fileio_state      .io_buffer_data      .allocated * (lua_Integer) lmt_fileio_state      .io_buffer_data      .itemsize + lmt_fileio_state      .io_buffer_data      .extra
         + (lua_Integer) lmt_font_state        .font_data           .allocated * (lua_Integer) lmt_font_state        .font_data           .itemsize + lmt_font_state        .font_data           .extra
         + (lua_Integer) lmt_language_state    .language_data       .allocated * (lua_Integer) lmt_language_state    .language_data       .itemsize + lmt_language_state    .language_data       .extra
         + (lua_Integer) lmt_mark_state        .mark_data           .allocated * (lua_Integer) lmt_mark_state        .mark_data           .itemsize + lmt_mark_state        .mark_data           .extra
@@ -263,7 +261,7 @@ static int statslib_aux_getstat_indeed(lua_State *L, statistic_entry stats[], in
             /* string function pointer, no copy */
             {
                 const char *st = (*(constfunc) stats[i].value)();
-                lua_pushstring(L, st);
+                lua_pushstring(L, st ? st : "");
                 /* No freeing here! */
                 break;
             }
@@ -293,7 +291,10 @@ static int statslib_aux_getstat_indeed(lua_State *L, statistic_entry stats[], in
             break;
         case 'c':
             /* string pointer */
-            lua_pushstring(L, *(const char **) (stats[i].value));
+            {
+                const char *st = *(const char **) (stats[i].value);
+                lua_pushstring(L, st ? st : "");
+            }
             break;
      // case 'n': /* node */
      //     /* node pointer */
@@ -664,12 +665,13 @@ static int statslib_resetmessages(lua_State *L)
 
 static int statslib_toversion(lua_State *L)
 {
-    int major   = lmt_optunsigned(L, 1, 1);
-    int minor   = lmt_optunsigned(L, 2, 0);
-    int release = lmt_optunsigned(L, 3, 0);
+    lua_Integer major   = lmt_optunsigned(L, 1, 1);
+    lua_Integer minor   = lmt_optunsigned(L, 2, 0);
+    lua_Integer release = lmt_optunsigned(L, 3, 0);
     if (major   > 1000) { major   = 1000; }
     if (minor   > 1000) { minor   = 1000; }
     if (release > 1000) { release = 1000; }
+    /*tex In lua_Integer so that 1000 * 100000000 doesn't overflow a 32 bit int. */
     lua_pushinteger(L, major * 100000000 + minor * 10000 + release);
     return 1;
 }

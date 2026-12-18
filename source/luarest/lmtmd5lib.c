@@ -10,51 +10,6 @@
 
 # include "luametatex.h"
 
-/*
-# define wrapped_md5(message,len,output) md5_digest(message,len,(unsigned char *) output, 0)
-
-static int md5lib_sum(lua_State *L)
-{
-    char buf[16];
-    size_t l;
-    const char *message = luaL_checklstring(L, 1, &l);
-    wrapped_md5(message, l, buf);
-    lua_pushlstring(L, buf, 16L);
-    return 1;
-}
-
-static int md5lib_hex(lua_State *L)
-{
-    char buf[16];
-    char hex[32];
-    iof *inp = iof_filter_string_reader(buf, 16);
-    iof *out = iof_filter_string_writer(hex, 32);
-    size_t l;
-    const char *message = luaL_checklstring(L, 1, &l);
-    wrapped_md5(message, l, buf);
-    base16_encode_lc(inp, out);
-    lua_pushlstring(L, hex, iof_size(out));
-    iof_free(inp);
-    iof_free(out);
-    return 1;
-}
-
-static int md5lib_HEX(lua_State *L)
-{
-    char buf[16];
-    char hex[32];
-    iof *inp = iof_filter_string_reader(buf, 16);
-    iof *out = iof_filter_string_writer(hex, 32);
-    size_t l;
-    const char *message = luaL_checklstring(L, 1, &l);
-    wrapped_md5(message, l, buf);
-    base16_encode_uc(inp, out);
-    lua_pushlstring(L, hex, iof_size(out));
-    iof_free(inp);
-    iof_free(out);
-    return 1;
-}
-*/
 
 # define MD5_RESULT_LENGTH (MD5_STRING_LENGTH-1)
 

@@ -1621,7 +1621,8 @@ halfword tex_make_extensible(halfword fnt, halfword chr, scaled target, scaled m
         It's an example figure it out once, write the solution, test it well and then never look
         back code.
     */
-    while (max_natural < target && n_of_extenders > 0) {
+    int guard = 0;
+    while (max_natural < target && n_of_extenders > 0 && guard++ < 1000000) {
         scaled previous_natural = max_natural;
         overlap = 0;
         max_natural = 0;
@@ -1909,7 +1910,11 @@ static halfword tex_aux_make_delimiter(halfword target, halfword delimiter, int 
             if (curchr && curfnt != null_font && tex_char_exists(curfnt, curchr)) {
                 fnt = curfnt;
                 chr = curchr;
-                while (--variant && tex_char_has_tag_from_font(curfnt, curchr, list_tag)) {
+                if (variant < 0) {
+                    variant = 0; /*tex a negative variant would never terminate the loop */
+                }
+                int guard = 0;
+                while (--variant && guard++ < 1000 && tex_char_has_tag_from_font(curfnt, curchr, list_tag)) {
                     curchr = tex_char_next_from_font(curfnt, curchr);
                     if (curchr) {
                         chr = curchr;
@@ -2120,10 +2125,12 @@ static halfword tex_aux_make_delimiter(halfword target, halfword delimiter, int 
             if (! flat && extremes) {
                  halfword first = tex_aux_top_extensible_from_box(result);
                  halfword last = tex_aux_bottom_extensible_from_box(result);
-                 extremes->tfont = glyph_font(first);
-                 extremes->tchar = glyph_character(first);
-                 extremes->bfont = glyph_font(last);
-                 extremes->bchar = glyph_character(last);
+                 if (first && last) {
+                     extremes->tfont = glyph_font(first);
+                     extremes->tchar = glyph_character(first);
+                     extremes->bfont = glyph_font(last);
+                     extremes->bchar = glyph_character(last);
+                 }
                  extremes->height = box_height(result);
                  extremes->depth = box_depth(result);
             }
@@ -3246,7 +3253,7 @@ static void tex_aux_make_root_radical(halfword target, int style, int size, kern
                 This is a bit messy because we handle style at the texmath end already. Anyway, a
                 a degree is always scriptstyle.
             */
-            halfword degreestyle = tex_math_style_variant(noad_style(target) == yet_unset_math_style ? noad_style(target) : style, math_parameter_degree_variant);
+            halfword degreestyle = tex_math_style_variant(noad_style(target) == yet_unset_math_style ? style : noad_style(target), math_parameter_degree_variant);
             halfword degree = tex_aux_clean_box(radical_degree(target), degreestyle, style, math_degree_list, 0, NULL);
             scaled width = box_width(degree);
             tex_attach_attribute_list_copy(degree, radical_degree(target));
@@ -6769,21 +6776,21 @@ static void tex_aux_make_scripts(halfword target, halfword kernel, scaled italic
             if (topovershoot) {
                 /* todo: tracing */
                 if (noad_script_state(target) & pre_super_script_state) {
-                    kern_amount(postsubdata.kern) -= topovershoot;
-                    kern_amount(postsupdata.kern) -= topovershoot;
+                    if (postsubdata.kern) { kern_amount(postsubdata.kern) -= topovershoot; }
+                    if (postsupdata.kern) { kern_amount(postsupdata.kern) -= topovershoot; }
                 }
                 if (noad_script_state(target) & post_sub_script_state) {
-                    kern_amount(presupdata.kern) += topovershoot;
+                    if (presupdata.kern) { kern_amount(presupdata.kern) += topovershoot; }
                 }
             }
             if (botovershoot) {
                 /* todo: tracing, yet untested */
                 if (noad_script_state(target) & pre_sub_script_state) {
-                    kern_amount(presubdata.kern) -= botovershoot;
-                    kern_amount(presupdata.kern) -= botovershoot;
+                    if (presubdata.kern) { kern_amount(presubdata.kern) -= botovershoot; }
+                    if (presupdata.kern) { kern_amount(presupdata.kern) -= botovershoot; }
                 }
                 if (noad_script_state(target) & post_sub_script_state) {
-                    kern_amount(presubdata.kern) += botovershoot;
+                    if (presubdata.kern) { kern_amount(presubdata.kern) += botovershoot; }
                 }
             }
             goto PICKUP;

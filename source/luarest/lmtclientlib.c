@@ -765,6 +765,10 @@ static const char** lmt_tostrings(lua_State *L, int index)
         for (size_t i = 1; i <= len; i++) {
             lua_rawgeti(L, index, i);
             list[i - 1] = lua_tostring(L, -1);
+            if (! list[i - 1]) {
+                lua_pop(L, 1);
+                return luaL_error(L, "header entry %d is not a string", (int) i), (const char **) NULL;
+            }
             lua_pop(L, 1);
         }
         return list;
@@ -808,6 +812,11 @@ static int clientlib_httprequest(lua_State *L)
         data.timeout = 0;
     }
 
+    if (! data.url) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "missing url");
+        return 2;
+    }
     if (strncasecmp(data.url, "http://", 7) != 0 && strncasecmp(data.url, "https://", 8) != 0) {
 
         lua_pushboolean(L, 0);

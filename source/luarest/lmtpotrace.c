@@ -259,7 +259,7 @@ static int potracelib_new(lua_State *L)
             return 0;
         } 
 
-        if ((size_t) (p.width * p.height) > length) {
+        if (p.width <= 0 || p.height <= 0 || (size_t) p.width * (size_t) p.height > length) {
             return 0;
         }
 
@@ -498,7 +498,7 @@ static int potracelib_totable(lua_State *L)
     lua_settop(L, 1);
     {
         potracer *p = potracelib_aux_maybe_ispotracer(L);
-        if (p) { 
+        if (p && p->state) {
             return debug ? potracelib_totable_debug(L, p, first, last) : potracelib_totable_normal(L, p, first, last);
         } else {
             return 0;
@@ -513,6 +513,10 @@ static int potracelib_process(lua_State *L)
         potracelib_aux_get_parameters(L, 2, p); 
         if (p->bitmap) {
             free_bitmap(p->bitmap);
+        }
+        if (p->state) {
+            potrace_state_free(p->state);
+            p->state = NULL;
         }
         p->bitmap = new_bitmap(p->width, p->height);
         if (p->bitmap) {

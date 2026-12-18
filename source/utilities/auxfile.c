@@ -23,6 +23,32 @@
     # include <io.h>
     # include <shellapi.h>
     # include <fileapi.h>
+    # include <winioctl.h>
+
+    /*tex mingw-w64 lacks these winioctl.h bits that MSVC has, so define them ourselves. */
+
+    # ifndef IO_REPARSE_TAG_MOUNT_POINT
+    #  define IO_REPARSE_TAG_MOUNT_POINT 0xA0000003UL
+    # endif
+    # ifndef IO_REPARSE_TAG_SYMLINK
+    #  define IO_REPARSE_TAG_SYMLINK     0xA000000CUL
+    # endif
+    # ifndef MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+    #  define MAXIMUM_REPARSE_DATA_BUFFER_SIZE 16384
+    # endif
+
+    /*tex Common header of REPARSE_DATA_BUFFER's symlink and mount-point variants. */
+
+    typedef struct aux_reparse_data_buffer {
+        DWORD ReparseTag;
+        WORD  ReparseDataLength;
+        WORD  Reserved;
+        WORD  SubstituteNameOffset;
+        WORD  SubstituteNameLength;
+        WORD  PrintNameOffset;
+        WORD  PrintNameLength;
+        WCHAR PathBuffer[1];
+    } aux_reparse_data_buffer;
 
     static void aux_utf8_finalize_path_slashes(char *path)
     {
@@ -153,6 +179,11 @@
 
     char *aux_utf8_getownpath(const char *file)
     {
+        /* with a directory separator in the argument we can expand it directly ... */
+        if (file && strpbrk(file, "/\\")) {
+            return aux_utf8_expandpath(file);
+        }
+        /* ... otherwise the module path is the reliable answer for the own executable */
         if (file) {
             wchar_t wbuffer[MAX_PATH];
             DWORD wlen = GetModuleFileNameW(NULL, wbuffer, MAX_PATH);
@@ -170,26 +201,52 @@
         }
         return lmt_memory_strdup(".");
     }
-
-    /*tex We always return a copy so that we're consistent with windows/unix. */
-
- // # if defined(__MINGW64__) || defined(__MINGW32__)
- //     extern DWORD GetFinalPathNameByHandleW(HANDLE hFile, LPWSTR lpszFilePath, DWORD cchFilePath, DWORD dwFlags);
- // # endif
-
+    /*tex
+        We always return a copy so that we're consistent with windows/unix. On Windows a
+        symbolic link or junction is a reparse point: open it without following and read
+        the substitute name; anything else falls back to the path itself.
+    */
     char *aux_utf8_readlink(const char *file)
     {
-        LPWSTR wide   = aux_utf8_to_wide(file);
-        HANDLE handle = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
         char *link = NULL;
+        LPWSTR wide = aux_utf8_to_wide(file);
+        HANDLE handle = CreateFileW(
+            wide,
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            NULL
+        );
         if (handle != INVALID_HANDLE_VALUE) {
-            LPWSTR path = (LPWSTR) lmt_memory_malloc((MAX_PATH+1) * sizeof(WCHAR));
-            DWORD  size = GetFinalPathNameByHandleW(handle, path, MAX_PATH, VOLUME_NAME_NT);
-            if (size > 0 && size < MAX_PATH) {
-                path[size] = '\0';
-                link = aux_utf8_from_wide(path);
+            BYTE buffer[MAXIMUM_REPARSE_DATA_BUFFER_SIZE];
+            DWORD size = 0;
+            if (DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, NULL, 0, buffer, sizeof(buffer), &size, NULL)
+                && size >= offsetof(aux_reparse_data_buffer, PathBuffer)
+            ) {
+                aux_reparse_data_buffer *rb = (aux_reparse_data_buffer *) buffer;
+                if (rb->ReparseTag == IO_REPARSE_TAG_SYMLINK || rb->ReparseTag == IO_REPARSE_TAG_MOUNT_POINT) {
+                    LPWSTR sub  = rb->PathBuffer;
+                    int    off  = rb->SubstituteNameOffset / (int) sizeof(WCHAR);
+                    int    len  = rb->SubstituteNameLength / (int) sizeof(WCHAR);
+                    LPWSTR name = (LPWSTR) lmt_memory_malloc((len + 1) * sizeof(WCHAR));
+                    if (name) {
+                        memcpy(name, sub + off, len * sizeof(WCHAR));
+                        name[len] = L'\0';
+                        /* strip the non-local prefix: \??\ or \??\UNC\ */
+                        if (wcsncmp(name, L"\\??\\UNC\\", 8) == 0) {
+                            memmove(name + 1, name + 7, (len - 6) * sizeof(WCHAR));
+                            name[0] = L'\\';
+                            name[len - 6] = L'\0';
+                        } else if (wcsncmp(name, L"\\??\\", 4) == 0) {
+                            memmove(name, name + 4, (len - 4) * sizeof(WCHAR) + sizeof(WCHAR));
+                        }
+                        link = aux_utf8_from_wide(name);
+                        lmt_memory_free(name);
+                    }
+                }
             }
-            lmt_memory_free(path);
             CloseHandle(handle);
         }
         lmt_memory_free(wide);
@@ -302,10 +359,15 @@
 
     char *aux_utf8_getownpath(const char *file)
     {
+        if (! file) {
+            return lmt_memory_strdup(".");
+        }
         if (strchr(file, '/')) {
-            return lmt_memory_strdup(file);
+            /* with a directory separator in the argument we can expand it directly ... */
+            return aux_utf8_expandpath(file);
         } else {
-            char       *searchpath = lmt_memory_strdup(getenv("PATH"));
+            const char *pathenv    = getenv("PATH");
+            char       *searchpath = pathenv ? lmt_memory_strdup(pathenv) : NULL;
             const char *index      = searchpath;
             char       *path       = NULL;
             if (index) {
@@ -425,10 +487,20 @@
             src++;
         }
         *dst = '\0';
-        char *segments[1024];
-        int   seg_count   = 0;
         bool  is_absolute = (path[0] == '/');
         char *token       = is_absolute ? path + 1 : path;
+        /* upper bound for the segment stack: one more than the number of slashes */
+        int seg_max = 1;
+        for (char *p = token; *p != '\0'; p++) {
+            if (*p == '/') {
+                seg_max++;
+            }
+        }
+        char **segments = (char **) lmt_memory_malloc(seg_max * sizeof(char *));
+        if (! segments) {
+            return; /* keep the slash-collapsed path */
+        }
+        int seg_count = 0;
         while (*token != '\0') {
             char *slash = strchr(token, '/');
             if (slash) {
@@ -441,9 +513,7 @@
                     seg_count--;
                 }
             } else {
-                if (seg_count < 1024) {
-                    segments[seg_count++] = token;
-                }
+                segments[seg_count++] = token;
             }
             if (! slash) {
                 break;
@@ -455,15 +525,16 @@
             *dst++ = '/';
         }
         for (int i = 0; i < seg_count; i++) {
-            if (i > 0 && ! (is_absolute && i == 0)) {
+            if (i > 0) {
                 if (dst > path && dst[-1] != '/') {
                     *dst++ = '/';
                 }
             }
             size_t len = strlen(segments[i]);
-            memcpy(dst, segments[i], len);
+            memmove(dst, segments[i], len); /* segments point into the same buffer */
             dst += len;
         }
+        lmt_memory_free(segments);
         if (dst == path) {
             *dst++ = is_absolute ? '/' : '.';
         }
@@ -563,12 +634,11 @@
         struct  _stati64 info;
         LPWSTR  w = aux_utf8_to_wide(filename);
         int     r = _wstati64(w, &info);
-        FILE   *f;
+        int     a = _waccess(w, R_OK);
         lmt_memory_free(w);
         return (r == 0)
             && (S_ISREG(info.st_mode))
-            && ((f = aux_utf8_fopen(filename, "r")) != NULL)
-            && ! fclose(f);
+            && (a == 0);
     }
 
 # else
@@ -577,12 +647,10 @@
 
     int aux_is_readable(const char *filename)
     {
-        struct stat  finfo;
-        FILE        *f;
+        struct stat finfo;
         return (stat(filename, &finfo) == 0)
             && S_ISREG(finfo.st_mode)
-            && ((f = fopen(filename, "r")) != NULL)
-            && ! fclose(f);
+            && (access(filename, R_OK) == 0);
     }
 
 # endif

@@ -41,6 +41,7 @@ in some places we clip to the official maxima but not always.
 # define tfloor(x) ( (size_t)     (floor((double)(x))) )
 # define ifloor(x) ( (int)        (floor((double)(x))) )
 
+/*tex Beware: the (int) casts are UB for out-of-range doubles; only use for values that fit in an int. */
 static inline int fastfloor (double x) { return (int) x <= x ? (int) x : (int) x - 1; }
 static inline int fastfloord(double x) { return (int) x <= x ? (int) x : (int) x - 1; }
 static inline int fastfloorf(float  x) { return (int) x <= x ? (int) x : (int) x - 1; }

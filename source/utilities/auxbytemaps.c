@@ -87,6 +87,9 @@ void bytemap_reduce(bytemap_data *bytemap, int method, size_t *count)
                     int ox      = bytemap->ox;
                     int oy      = bytemap->oy;
                     int options = bytemap->options;
+                    int usage   = bytemap->usage;
+                    double scale   = bytemap->scale;
+                    double advance = bytemap->advance;
                     unsigned char *color = bytemap->data;
                     unsigned char *gray = lmt_memory_malloc(nx*ny);
                     unsigned c = 0;
@@ -140,6 +143,9 @@ void bytemap_reduce(bytemap_data *bytemap, int method, size_t *count)
                         .oy      = oy,
                         .options = options,
                         .model   = bytemap_gray,
+                        .usage   = usage,
+                        .scale   = scale,
+                        .advance = advance,
                     };
                 }
                 break;
@@ -232,16 +238,21 @@ void bytemap_slice_range(bytemap_data *bytemap, int x, int y, int dx, int dy, in
             case 3:
                 {
                     int w = bytemap->nx * bytemap->nz;
-                    double p = min; 
+                    double p = min;
                     double m = ((double) max - (double) min) * INV_255;
+                    unsigned char lut[256];
+                    for (int b = 0; b < 256; b++) {
+                        int v = lround((double) b * m + p);
+                        lut[b] = v > max ? (unsigned char) max : v < min ? (unsigned char) min : (unsigned char) v;
+                    }
                     int xend = x + dx;
                     int yend = y + dy;
                     for (int j = y; j < yend; j++) {
                         int o = bm_current_y(bytemap->ny,j) * w + x * bytemap->nz;
                         for (int i = x; i < xend; i++) {
                             for (int z = 0; z < bytemap->nz; z++) {
-                                int b = lround((double) bytemap->data[o] * m + p);
-                                bytemap->data[o++] = b > max ? max : b < min ? min : b;
+                                bytemap->data[o] = lut[bytemap->data[o]];
+                                o++;
                             }
                         }
                     }
@@ -396,6 +407,12 @@ void bytemap_wipe(bytemap_data *bytemap)
 void bytemap_allocate(bytemap_data *bytemap, int nx, int ny, int nz, size_t *count)
 {
     if (bytemap) {
+        if (bytemap->data) {
+            if (count) {
+                *count -= (size_t) bytemap->nx * bytemap->ny * bytemap->nz;
+            }
+            lmt_memory_free(bytemap->data);
+        }
         int size = nx * ny * nz;
         *bytemap = (bytemap_data) {
             .data    = lmt_memory_calloc(1, size),
@@ -462,21 +479,80 @@ void bytemap_fill_rgb(bytemap_data *bytemap, int r, int g, int b)
             case 1:
                 break;
             case 3:
-                bytemap->data[0] = valid_byte(r);
-                bytemap->data[1] = valid_byte(g);
-                bytemap->data[2] = valid_byte(b);
-                for (int n = 3; n < bytemap->nx * bytemap->ny * bytemap->nz; n += 3) {
-                    memcpy(&(bytemap->data[n]), bytemap->data, 3);
+                {
+                    int size = bytemap->nx * bytemap->ny * bytemap->nz;
+                    bytemap->data[0] = valid_byte(r);
+                    bytemap->data[1] = valid_byte(g);
+                    bytemap->data[2] = valid_byte(b);
+                    int n = 3;
+                    while (n < size) {
+                        int chunk = size - n < n ? size - n : n;
+                        memcpy(&(bytemap->data[n]), bytemap->data, chunk);
+                        n += chunk;
+                    }
                 }
                 break;
         }
     }
 }
 
+/*tex Inversion is a per-byte xor with 0xff: do eight bytes at a time (memcpy compiles to a
+    single 64 bit load/xor/store) and finish the tail byte-wise. Reading each chunk into a
+    register first makes source and target overlap safe. */
+
+static void bytemap_aux_invert(const unsigned char *source, unsigned char *target, size_t size)
+{
+    size_t i = 0;
+    for (; i + 8 <= size; i += 8) {
+        uint64_t w;
+        memcpy(&w, source + i, sizeof(w));
+        w ^= UINT64_C(0xFFFFFFFFFFFFFFFF);
+        memcpy(target + i, &w, sizeof(w));
+    }
+    for (; i < size; i++) {
+        target[i] = source[i] ^ 0xFF;
+    }
+}
+
+void bytemap_invert(bytemap_data *source, bytemap_data *target)
+{
+    if (source && target && source->data && (source == target || source->data != target->data)) {
+        size_t size = (size_t) source->nx * source->ny * source->nz;
+        if (source == target) {
+            bytemap_aux_invert(source->data, source->data, size);
+        } else if (target->data && target->nx == source->nx && target->ny == source->ny && target->nz == source->nz) {
+            /* same shape: reuse the target buffer */
+            bytemap_aux_invert(source->data, target->data, size);
+        } else {
+            /* different shape or empty target: fill a fresh buffer and swap it in */
+            unsigned char *q = lmt_memory_malloc(size);
+            if (q) {
+                bytemap_aux_invert(source->data, q, size);
+                if (target->data) {
+                    lmt_memory_free(target->data);
+                }
+                *target = (bytemap_data) {
+                    .data    = q,
+                    .nx      = source->nx,
+                    .ny      = source->ny,
+                    .nz      = source->nz,
+                    .ox      = source->ox,
+                    .oy      = source->oy,
+                    .options = source->options,
+                    .model   = source->model,
+                    .usage   = source->usage,
+                    .scale   = source->scale,
+                    .advance = source->advance,
+                };
+            }
+        }
+    }
+}
+
 /*tex We assume that bytemap has a value and we hope for inlining. */
 
-# define gray_min(a,b) if (b < a) { a = b; }
-# define gray_add(a,b) a = valid_byte(a+b);
+# define gray_min(a,b) do { if (b < a) { a = b; } } while (0)
+# define gray_add(a,b) do { a = valid_byte(a+b); } while (0)
 
 void bytemap_set_gray(bytemap_data *bytemap, int x, int y, int s)
 {
@@ -505,27 +581,27 @@ void bytemap_set_gray_min(bytemap_data *bytemap, int x, int y, int s1, int s2, i
         bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + x] = v1;
         if (xm >= 0) {
             if (ym >= 0) {
-                gray_min(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + xm],v3)
+                gray_min(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + xm],v3);
             }
             if (yp < bytemap->ny) {
-                gray_min(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + xm],v3)
+                gray_min(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + xm],v3);
             }
-            gray_min(bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + xm],v2)
+            gray_min(bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + xm],v2);
         }
         if (xp < bytemap->nx) {
             if (ym >= 0) {
-                gray_min(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + xp],v3)
+                gray_min(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + xp],v3);
             }
             if (yp < bytemap->ny) {
-                gray_min(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + xp],v3)
+                gray_min(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + xp],v3);
             }
-            gray_min(bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + xp],v2)
+            gray_min(bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + xp],v2);
         }
         if (ym >= 0) {
-            gray_min(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + x],v2)
+            gray_min(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + x],v2);
         }
         if (yp < bytemap->ny) {
-            gray_min(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + x],v2)
+            gray_min(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + x],v2);
         }
     }
 }
@@ -543,27 +619,27 @@ void bytemap_set_gray_add(bytemap_data *bytemap, int x, int y, int s1, int s2, i
         bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + x] = v1;
         if (xm >= 0) {
             if (ym >= 0) {
-                gray_add(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + xm],v3)
+                gray_add(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + xm],v3);
             }
             if (yp < bytemap->ny) {
-                gray_add(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + xm],v3)
+                gray_add(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + xm],v3);
             }
-            gray_add(bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + xm],v2)
+            gray_add(bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + xm],v2);
         }
         if (xp < bytemap->nx) {
             if (ym >= 0) {
-                gray_add(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + xp],v3)
+                gray_add(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + xp],v3);
             }
             if (yp < bytemap->ny) {
-                gray_add(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + xp],v3)
+                gray_add(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + xp],v3);
             }
-            gray_add(bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + xp],v2)
+            gray_add(bytemap->data[bm_current_y(bytemap->ny,y) * bytemap->nx + xp],v2);
         }
         if (ym >= 0) {
-            gray_add(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + x],v2)
+            gray_add(bytemap->data[bm_current_y(bytemap->ny,ym) * bytemap->nx + x],v2);
         }
         if (yp < bytemap->ny) {
-            gray_add(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + x],v2)
+            gray_add(bytemap->data[bm_current_y(bytemap->ny,yp) * bytemap->nx + x],v2);
         }
     }
 }
@@ -592,12 +668,7 @@ int bytemap_has_byte_gray(bytemap_data *bytemap, int s)
     if (bytemap && bytemap->data) {
         switch (bytemap->nz) {
             case 1:
-                for (int i = 0; i < bytemap->nx * bytemap->ny; i++) {
-                    if (bytemap->data[i] == (unsigned char) s) {
-                        return 1;
-                    }
-                }
-                return 0;
+                return memchr(bytemap->data, (unsigned char) s, (size_t) bytemap->nx * bytemap->ny) != NULL;
             case 3:
                 return bytemap_has_byte_rgb(bytemap, s, s, s);
         }
@@ -630,13 +701,20 @@ int bytemap_has_byte_rgb(bytemap_data *bytemap, int r, int g, int b)
             case 1:
                 return bytemap_has_byte_gray(bytemap, rgb_to_gray(r,g,b));
             case 3:
-                /* todo: fast search in mem range */
-                for (int i = 0; i < bytemap->nx * bytemap->ny * bytemap->nz; i += 3) {
-                    if (bytemap->data[i+0] == (unsigned char) r &&
-                        bytemap->data[i+1] == (unsigned char) g &&
-                        bytemap->data[i+2] == (unsigned char) b
-                    ) {
-                        return 1;
+                {
+                    /* scan for the first channel with memchr and verify the pixel there */
+                    const unsigned char *d = bytemap->data;
+                    const unsigned char *e = d + (size_t) bytemap->nx * bytemap->ny * 3;
+                    const unsigned char *p = d;
+                    unsigned char rr = (unsigned char) r;
+                    unsigned char gg = (unsigned char) g;
+                    unsigned char bb = (unsigned char) b;
+                    while ((p = memchr(p, rr, (size_t) (e - p))) != NULL) {
+                        size_t offset = (size_t) (p - d);
+                        if ((offset % 3) == 0 && p[1] == gg && p[2] == bb) {
+                            return 1;
+                        }
+                        p++;
                     }
                 }
                 return 0;
@@ -754,17 +832,18 @@ char *bytemap_get_value(bytemap_data *bytemap, int *nx, int *ny, int *nz) /* tod
 
 void bytemap_downsample(bytemap_data *source, bytemap_data *target, int r)
 {
-    /* 
-        Todo: when source and target are the same, we have to use a temporary bytemap. 
-    */
-    if (source && target && source != target && source->data != target->data && source->data) {
+    /* when source and target are the same struct we fill a fresh buffer first and swap it in at the end */
+    if (source && target && source->data && (source == target || source->data != target->data)) {
         int nx      = source->nx;
-        int ny      = source->ny; 
+        int ny      = source->ny;
         int nz      = source->nz;
         int ox      = source->ox;
         int oy      = source->oy;
         int options = source->options;
         int model   = source->model;
+        int usage   = source->usage;
+        double scale   = source->scale;
+        double advance = source->advance;
         if (r < 2) {
             r = 2;
         }
@@ -777,19 +856,7 @@ void bytemap_downsample(bytemap_data *source, bytemap_data *target, int r)
             unsigned char *q = lmt_memory_malloc(mx * my * nz);
             if (q) {
                 int rr = r * r;
-                if (target->data) {
-                    lmt_memory_free(target->data);
-                }
-                *target = (bytemap_data) {
-                    .data    = q,
-                    .nx      = mx,
-                    .ny      = my,
-                    .nz      = nz,
-                    .ox      = ox,
-                    .oy      = oy,
-                    .options = options,
-                    .model   = model,
-                };
+                unsigned char *d = q; /* q gets advanced while filling, keep the base for the struct */
                 switch (nz) {
                     case 1:
                         for (int y = 0; y < ny; y += r) {
@@ -827,6 +894,22 @@ void bytemap_downsample(bytemap_data *source, bytemap_data *target, int r)
                         }
                         break;
                 }
+                if (target->data) {
+                    lmt_memory_free(target->data);
+                }
+                *target = (bytemap_data) {
+                    .data    = d,
+                    .nx      = mx,
+                    .ny      = my,
+                    .nz      = nz,
+                    .ox      = ox,
+                    .oy      = oy,
+                    .options = options,
+                    .model   = model,
+                    .usage   = usage,
+                    .scale   = scale,
+                    .advance = advance,
+                };
             }
         }
     }
@@ -834,21 +917,35 @@ void bytemap_downsample(bytemap_data *source, bytemap_data *target, int r)
 
 void bytemap_downgrade(bytemap_data *source, bytemap_data *target, int r)
 {
-    /* 
-        Todo: when source and target are the same, we have to use a temporary bytemap. 
-    */
-    if (source && target && source != target && source->data != target->data && source->data) {
+    /* when source and target are the same struct we fill a fresh buffer first and swap it in at the end */
+    if (source && target && source->data && (source == target || source->data != target->data)) {
         int nx      = source->nx;
-        int ny      = source->ny; 
+        int ny      = source->ny;
         int nz      = source->nz;
         int ox      = source->ox;
         int oy      = source->oy;
         int options = source->options;
         int model   = source->model;
+        int usage   = source->usage;
+        double scale   = source->scale;
+        double advance = source->advance;
         int size = nx * ny * nz;
         unsigned char *q = lmt_memory_malloc(size);
         if (q) {
             unsigned char *p = source->data;
+            unsigned char lut[256];
+            if (r > 255) {
+                r = 255;
+            } else if (r < 1) {
+                r = 1;
+            }
+            for (int i = 0; i < 256; i++) {
+                int l = r * lround((double) i / r);
+                lut[i] = l > 0xFF ? 0xFF : (unsigned char) l;
+            }
+            for (int i = 0; i < size; i++) {
+                q[i] = lut[p[i]];
+            }
             if (target->data) {
                 lmt_memory_free(target->data);
             }
@@ -861,29 +958,33 @@ void bytemap_downgrade(bytemap_data *source, bytemap_data *target, int r)
                 .oy      = oy,
                 .options = options,
                 .model   = model,
+                .usage   = usage,
+                .scale   = scale,
+                .advance = advance,
             };
-            /* todo: fast path for 2 and 4 */
-            if (r > 255) {
-                r = 255;
-            } else if (r < 1) {
-                r = 1; 
-            }
-            for (int i = 0; i < size; i++) {
-                int l = r * lround(((double) ((unsigned char) p[i]))/r);
-                q[i] = l > 0xFF ? 0xFF : (unsigned char) l;
-            }
         }
     }
 }
 
 void bytemap_filter(bytemap_data *source, bytemap_data *target, int wx, int wy, double *map)
 {
-    if (source && target && source != target && source->data != target->data && source->data && map) {
+    if (source && target && source->data && map && (source == target || source->data != target->data)) {
         int nx = source->nx;
         int ny = source->ny;
         int nz = source->nz;
         if (nx == target->nx && ny == target->ny && nz == target->nz) {
             if (wx > 2 && wy > 2 && (wx % 2) && (wy % 2)) {
+                /* when source and target are the same we render into a temporary first */
+                int size = nx * ny * nz;
+                unsigned char *out = target->data;
+                unsigned char *tmp = NULL;
+                if (source == target) {
+                    tmp = lmt_memory_malloc(size);
+                    if (! tmp) {
+                        return;
+                    }
+                    out = tmp;
+                }
                 int fx = - (wx / 2);
                 int lx =   (wx / 2);
                 int fy = - (wy / 2);
@@ -911,7 +1012,7 @@ void bytemap_filter(bytemap_data *source, bytemap_data *target, int wx, int wy, 
                                             n += wx;
                                         }
                                     }
-                                    target->data[t++] = valid_byte(lround(s));
+                                    out[t++] = valid_byte(lround(s));
                                 }
                             }
                             break;
@@ -943,13 +1044,17 @@ void bytemap_filter(bytemap_data *source, bytemap_data *target, int wx, int wy, 
                                             n += wx;
                                         }
                                     }
-                                    target->data[t++] = valid_byte(lround(r));
-                                    target->data[t++] = valid_byte(lround(g));
-                                    target->data[t++] = valid_byte(lround(b));
+                                    out[t++] = valid_byte(lround(r));
+                                    out[t++] = valid_byte(lround(g));
+                                    out[t++] = valid_byte(lround(b));
                                 }
                             }
                             break;
                         }
+                }
+                if (tmp) {
+                    memcpy(target->data, tmp, size);
+                    lmt_memory_free(tmp);
                 }
             }
         }

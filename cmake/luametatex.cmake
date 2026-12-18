@@ -112,7 +112,10 @@ elseif (CMAKE_C_COMPILER_ID MATCHES "GNU")
     # -g -S -d : remove all debugging symbols & sections
     # -x       : remove all non-global symbols
     # -X       : remove any compiler-generated symbols
-    add_custom_command(TARGET luametatex POST_BUILD COMMAND ${CMAKE_STRIP} -g -S -d -x luametatex${CMAKE_EXECUTABLE_SUFFIX})
+    # a debug build keeps its symbols for debugging/profiling
+    if (NOT LMT_DEBUG)
+        add_custom_command(TARGET luametatex POST_BUILD COMMAND ${CMAKE_STRIP} -g -S -d -x luametatex${CMAKE_EXECUTABLE_SUFFIX})
+    endif()
 endif()
 
 if (DEFINED LMT_OPTIMIZE)

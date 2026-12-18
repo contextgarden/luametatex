@@ -316,7 +316,7 @@ static void processlib_callback(
             } else {
                 DWORD err = GetLastError();
                 if (! ok && (err == ERROR_NO_DATA || err == ERROR_MORE_DATA)) {
-                    lua_pushboolean(L, 1); /* we continue */
+                    lua_pushboolean(L, 0); /* we continue */
                 } else {
                     /* broken pipe or EOF */
                     if (callback && process->length > 0) {
@@ -794,7 +794,9 @@ static void processlib_callback(
         struct pollfd *fds = lmt_memory_malloc(sizeof(struct pollfd) * count);
         if (! fds) {
             tex_formatted_warning("process lib", "out of memory");
-            return 0;
+            lua_pop(L, 1);
+            lua_pushnil(L);
+            return 1;
         }
 
         for (int i = 1; i <= count; i++) {
@@ -1054,7 +1056,8 @@ static void watchlib_aux_callback(lua_State *L, int lua_ref, const char *filenam
     lua_pushstring(L, filename ? filename : "");
     /*tex We might at some point pass more details. */
     if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
-        tex_formatted_warning("watcher","error in callback: %s", lua_tostring(L, -1));
+        const char *err = lua_tostring(L, -1);
+        tex_formatted_warning("watcher","error in callback: %s", err ? err : "unknown error");
         lua_pop(L, 1);
     }
 }
@@ -1173,6 +1176,9 @@ static int watchlib_check(lua_State *L)
                 }
             }
             // re-arm asynchronous read
+            if (w->overlapped.hEvent) {
+                CloseHandle(w->overlapped.hEvent);
+            }
             memset(&w->overlapped, 0, sizeof(OVERLAPPED));
             w->overlapped.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
             ReadDirectoryChangesW(

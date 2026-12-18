@@ -960,6 +960,7 @@ typedef enum sparse_identifiers {
     delcode_sparse_identifier,
     mathfont_sparse_identifier, 
     mathparam_sparse_identifier, 
+    cccode_sparse_identifier,
     user_sparse_identifier,
 } sparse_identifiers;
 

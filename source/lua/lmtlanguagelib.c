@@ -18,6 +18,9 @@ typedef struct languagelib_language {
 static int languagelib_new(lua_State *L)
 {
     languagelib_language *ulang = lua_newuserdatauv(L, sizeof(languagelib_language), 0);
+    if (lmt_unlikely(! ulang)) {
+        return luaL_error(L, "no room for a new language object");
+    }
     if (lua_type(L, 1) == LUA_TNUMBER) {
         halfword lualang = lmt_tohalfword(L, 1);
         ulang->lang = tex_get_language(lualang);
@@ -261,6 +264,7 @@ static int languagelib_setwordhandler(lua_State* L)
     if (lang) {
         switch (lua_type(L, 2)) {
             case LUA_TBOOLEAN:
+                /*tex Note: |true| is not accepted here, it falls through to the error. */
                 if (lua_toboolean(L, 2)) {
                     goto DEFAULT;
                 }
@@ -391,7 +395,7 @@ static int languagelib_clean(lua_State *L)
             return luaL_error(L, "first argument should be a string or language");
         }
     }
-    lua_pushstring(L, cleaned);
+    lua_pushstring(L, cleaned ? cleaned : "");
     lmt_memory_free(cleaned);
     return 1;
 }

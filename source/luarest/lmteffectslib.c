@@ -2143,7 +2143,7 @@ static void effectslib_octave_aux_loop(lua_State *L, octave * o, int nx, int ny,
     }
     if (o->loop == octave_loop_yx) { 
         for (int y = 0; y < ny; y++) {
-            unsigned char * p = bytemap + (ny - y - 1) * nx * nz;
+            unsigned char * p = bytemap + (size_t) (ny - y - 1) * (size_t) nx * nz;
             o->y = y;
             for (int x = 0; x < nx; x++) {
                 o->x = x;
@@ -2189,7 +2189,7 @@ static void effectslib_octave_aux_loop(lua_State *L, octave * o, int nx, int ny,
         for (int x = 0; x < nx; x++) {
             o->x = x;
             for (int y = 0; y < ny; y++) {
-                int p = ((ny - y - 1) * nx * nz) + x * nz;
+                size_t p = ((size_t) (ny - y - 1) * nx * nz) + (size_t) x * nz;
                 o->y = y;
                 effectslib_octave_aux_get(o);
                 if (fn) {

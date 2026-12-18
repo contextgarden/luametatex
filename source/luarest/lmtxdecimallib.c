@@ -187,7 +187,7 @@ static int xdecimallib_tonumber(lua_State *L)
     if (buffer) {
         double result = 0.0;
         decNumberToString(a, buffer);
-        if (sscanf(buffer, "%lf", &result)) {
+        if (sscanf(buffer, "%lf", &result) == 1) {
             lua_pushnumber(L, result);
         } else {
             lua_pushnil(L);
@@ -325,7 +325,8 @@ static int xdecimallib_plus(lua_State* L) {
 static int xdecimallib_trim(lua_State* L) {
     decimal a = xdecimallib_get(L, 1);
     decNumberTrim(a);
-    return 0;
+    lua_pushvalue(L, 1);
+    return 1;
 }
 
 static int xdecimallib_pow(lua_State *L) {
@@ -390,6 +391,11 @@ static int xdecimallib_shift(lua_State *L) {
 static int xdecimallib_left(lua_State *L) {
     decimal a = xdecimallib_get(L, 1);
     lua_Integer shift = luaL_optinteger(L, 2, 1);
+    if (shift > INT32_MAX) {
+        shift = INT32_MAX;
+    } else if (shift < INT32_MIN) {
+        shift = INT32_MIN;
+    }
     decimal p = xdecimallib_push(L);
     decNumber s;
     decNumberFromInt32(&s, (int32_t) shift);
@@ -400,6 +406,11 @@ static int xdecimallib_left(lua_State *L) {
 static int xdecimallib_right(lua_State *L) {
     decimal a = xdecimallib_get(L, 1);
     lua_Integer shift = - luaL_optinteger(L, 2, 1);
+    if (shift > INT32_MAX) {
+        shift = INT32_MAX;
+    } else if (shift < INT32_MIN) {
+        shift = INT32_MIN;
+    }
     decimal p = xdecimallib_push(L);
     decNumber s;
     decNumberFromInt32(&s, (int32_t) shift);

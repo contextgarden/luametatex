@@ -63,7 +63,7 @@ static void tex_aux_reset_mark(halfword m)
        }
        /* last resort */
        if (size > lmt_mark_state.mark_data.maximum) {
-           size = m;
+           size = m + 1; /* index m has to be valid, i.e. below top */
        }
        if (size <= lmt_mark_state.mark_data.maximum) {
            mark_record *tmp = aux_reallocate_array(lmt_mark_state.data, sizeof(mark_record), size, 1);

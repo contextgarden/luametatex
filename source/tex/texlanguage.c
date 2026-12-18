@@ -288,6 +288,14 @@ void tex_undump_language_data(undumpstream f)
                         undump_int(f, lang->pre_exhyphen_char);
                         undump_int(f, lang->post_exhyphen_char);
                         undump_int(f, lang->hyphenation_min);
+                        /*tex hyphen chars may be -1 (unset signal), otherwise a byte */
+                        if (lang->pre_hyphen_char < -1 || lang->pre_hyphen_char > 255
+                         || lang->post_hyphen_char < -1 || lang->post_hyphen_char > 255
+                         || lang->pre_exhyphen_char < -1 || lang->pre_exhyphen_char > 255
+                         || lang->post_exhyphen_char < -1 || lang->post_exhyphen_char > 255
+                         || lang->hyphenation_min < 0) {
+                            tex_fatal_undump_error("language data");
+                        }
                         tex_undump_language_hj_codes(f, i);
                         if (lang->id != i) {
                             tex_formatted_warning("languages", "undumped language id mismatch: %d <> %d", lang->id, i);
@@ -1668,7 +1676,7 @@ void tex_hyphenate_list(halfword head, halfword tail)
                                         }
                                         hmin = hmin - last_char + 1 ;
                                         if (hmin < 0) {
-                                            rhmin = 1;
+                                            hmin = 1;
                                         }
                                         last_char = chr ;
                                     }

@@ -33,7 +33,7 @@ static bytecode *lmt_bytecode_registers = NULL;
 
 static int lmt_undump_register_int(undumpstream f, int *value)
 {
- // return undump_items(f, value, sizeof *value, 1) == 1;
+    /*tex |undump_items| itself fatals on a truncated stream, so no result check needed. */
     undump_items(f, value, sizeof *value, 1);
     return 1;
 }
@@ -324,7 +324,8 @@ static int lualib_set_bytecode(lua_State *L)
                 bytecode *r = lmt_memory_realloc(lmt_bytecode_registers, (size_t) i * sizeof(bytecode));
                 if lmt_likely(r) {
                     lmt_bytecode_registers = r;
-                    lmt_lua_state.bytecode_bytes += ((int) sizeof(bytecode) * (k + 1 - (lmt_lua_state.bytecode_max > 0 ? lmt_lua_state.bytecode_max : 0)));
+                    /*tex New slots are bytecode_max+1 .. k, so that is k - bytecode_max slots. */
+                    lmt_lua_state.bytecode_bytes += ((int) sizeof(bytecode) * (k - (lmt_lua_state.bytecode_max > 0 ? lmt_lua_state.bytecode_max : -1)));
                     for (unsigned j = (unsigned) (lmt_lua_state.bytecode_max + 1); j <= (unsigned) k; j++) {
                      // lmt_bytecode_registers[j].buf = NULL;
                      // lmt_bytecode_registers[j].size = 0;
@@ -514,7 +515,11 @@ static int lualib_get_exitcode(lua_State *L)
 
 static int lualib_get_startupfile(lua_State *L)
 {
-    lua_pushstring(L, lmt_engine_state.startup_filename);
+    if (lmt_engine_state.startup_filename) {
+        lua_pushstring(L, lmt_engine_state.startup_filename);
+    } else {
+        lua_pushnil(L);
+    }
     return 1;
 }
 

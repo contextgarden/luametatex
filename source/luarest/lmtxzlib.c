@@ -206,14 +206,13 @@ static int xzlib_decompress(lua_State *L)
         goto DONE;
     }
 
-    luaL_Buffer buffer;
-
     struct xz_buf b;
     b.in      = (const uint8_t *) data;
     b.in_pos  = 0;
     b.in_size = size;
 
     if (targetsize > 0) {
+        luaL_Buffer buffer;
         char *out_ptr = luaL_buffinitsize(L, &buffer, (size_t) targetsize);
         
         b.out      = (uint8_t *) out_ptr;
@@ -225,10 +224,20 @@ static int xzlib_decompress(lua_State *L)
         if (ret == XZ_STREAM_END && b.out_pos == (size_t) targetsize) {
             success = 1;
             luaL_pushresultsize(&buffer, b.out_pos);
+        } else {
+            lua_pop(L, 1); /* discard the box, we fall back to chunked decoding */
         }
     }
 
     if (! success) {
+        /* the fast path may have left the decoder dirty: restart from scratch */
+        xz_dec_end(decoder);
+        decoder = xz_dec_init(XZ_DYNALLOC, 1 << 26);
+        b.in_pos = 0;
+        if (! decoder) {
+            goto DONE;
+        }
+        luaL_Buffer buffer;
         luaL_buffinit(L, &buffer);
         size_t chunksize = 16 * 1024;
         while (1) {

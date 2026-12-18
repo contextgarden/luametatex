@@ -2081,7 +2081,11 @@ halfword tex_get_node(int size)
 
 halfword tex_get_node_type(int size, quarterword type)
 {
- // if (size < max_chain_size) { /*tex This test should not be needed! */
+    if lmt_unlikely(size < 0 || size >= max_chain_size) {
+        tex_formatted_error("nodes", "invalid node size %d", size);
+        return null;
+    }
+    {
         halfword p = lmt_node_memory_state.free_chain[size];
         if (p) {
             lmt_node_memory_state.free_chain[size] = node_next(p);
@@ -2093,15 +2097,12 @@ halfword tex_get_node_type(int size, quarterword type)
         }
         node_type(p) = type;
         return p;
- // } else {
- //     return tex_normal_error("nodes", "there is a problem in getting a node, case 1");
- // }
+    }
 }
 
 void tex_free_node(halfword p, int size) /* no need to pass size, we can get it here */
 {
- // if (p > lmt_node_memory_state.reserved && size < max_chain_size) {
-    if lmt_likely(p > lmt_node_memory_state.reserved) {
+    if lmt_likely(p > lmt_node_memory_state.reserved && p < lmt_node_memory_state.nodes_data.allocated && size >= 0 && size < max_chain_size) {
         lmt_node_memory_state.nodesizes[p] = 0;
         node_next(p) = lmt_node_memory_state.free_chain[size];
         lmt_node_memory_state.free_chain[size] = p;
@@ -2287,16 +2288,29 @@ void tex_dump_node_mem(dumpstream f)
     the node pool so we don't need clever code to reclaim space. We have plenty anyway.
 */
 
-void tex_undump_node_mem(undumpstream f) // todo: check allocation
+void tex_undump_node_mem(undumpstream f)
 {
     undump_int(f, lmt_node_memory_state.nodes_data.allocated);
     undump_int(f, lmt_node_memory_state.nodes_data.top);
+    if lmt_unlikely(lmt_node_memory_state.nodes_data.top < 0
+        || lmt_node_memory_state.nodes_data.allocated < lmt_node_memory_state.nodes_data.top
+        || lmt_node_memory_state.nodes_data.allocated > lmt_node_memory_state.nodes_data.size) {
+        tex_fatal_undump_error("node memory allocation");
+    }
     tex_initialize_node_mem();
     undump_things(f, lmt_node_memory_state.nodes[0], (size_t) lmt_node_memory_state.nodes_data.top + 1);
     undump_things(f, lmt_node_memory_state.nodesizes[0], (size_t) lmt_node_memory_state.nodes_data.top);
     undump_things(f, lmt_node_memory_state.free_chain[0], max_chain_size);
+    for (int i = 0; i < max_chain_size; i++) {
+        if lmt_unlikely(lmt_node_memory_state.free_chain[i] > lmt_node_memory_state.nodes_data.top) {
+            tex_fatal_undump_error("node free chain");
+        }
+    }
     undump_int(f, lmt_node_memory_state.nodes_data.ptr);
     undump_int(f, lmt_node_memory_state.reserved);
+    if lmt_unlikely(lmt_node_memory_state.reserved < 0 || lmt_node_memory_state.reserved >= lmt_node_memory_state.nodes_data.top) {
+        tex_fatal_undump_error("node memory reserved");
+    }
 }
 
 static halfword tex_aux_allocated_node(int s)
@@ -2488,7 +2502,9 @@ static inline halfword tex_aux_new_attribute_node(halfword index, int value)
  // attribute_index(r) = tex_clamped_attribute_index(index); /* already checked */
     attribute_value(r) = value;
 # if track_attributes
-    ++lmt_node_memory_state.attributes[index];
+    if lmt_likely(index < lmt_node_memory_state.max_tracked_attribute) {
+        ++lmt_node_memory_state.attributes[index];
+    }
 # endif
     return r;
 }
@@ -2498,7 +2514,9 @@ static inline halfword tex_aux_copy_attribute_node(halfword n)
     halfword a = tex_get_node(attribute_node_size);
     memcpy((void *) (lmt_node_memory_state.nodes + a), (void *) (lmt_node_memory_state.nodes + n), (sizeof(memoryword) * attribute_node_size));
 # if track_attributes
-    ++lmt_node_memory_state.attributes[attribute_index(n)];
+    if lmt_likely(attribute_index(n) < lmt_node_memory_state.max_tracked_attribute) {
+        ++lmt_node_memory_state.attributes[attribute_index(n)];
+    }
 # endif
     return a;
 }
@@ -2514,7 +2532,9 @@ halfword tex_copy_attribute_list(halfword a_old)
          // halfword a = tex_copy_node(p_old);
             halfword a = tex_aux_copy_attribute_node(p_old);
 # if track_attributes
-            ++lmt_node_memory_state.attributes[attribute_index(p_old)];
+            if lmt_likely(attribute_index(p_old) < lmt_node_memory_state.max_tracked_attribute) {
+                ++lmt_node_memory_state.attributes[attribute_index(p_old)];
+            }
 # endif
             node_next(p_new) = a;
             p_new = a;
@@ -2703,14 +2723,9 @@ void tex_dereference_attribute_list(halfword a)
                                     t = a;
                                     a = node_next(a);
                                     if (a) {
-// if (attribute_index(a) < 0 || attribute_index(a) >= max_attribute_register_index) {
-//     printf("? > %i > ERROR %i\n",node_type(a),attribute_index(a));
-//     if (node_type(a) == glyph_node) {
-//         printf("> CHAR %i\n",glyph_character(a));
-//     }
-// } else {
-                                        --lmt_node_memory_state.attributes[attribute_index(a)];
-// }
+                                        if lmt_likely(attribute_index(a) < lmt_node_memory_state.max_tracked_attribute) {
+                                            --lmt_node_memory_state.attributes[attribute_index(a)];
+                                        }
                                     } else {
                                         break;
                                     }
@@ -5539,7 +5554,13 @@ void tex_undump_specification_data(undumpstream f) {
              // undump_int(f, options);
              // undump_int(f, anything_1);
              // undump_int(f, anything_2);
-                if lmt_likely(node) { /* maybe sanity check */
+                if lmt_likely(node) {
+                    if lmt_unlikely(node <= lmt_node_memory_state.reserved
+                        || node >= lmt_node_memory_state.nodes_data.top
+                        || node_type(node) != specification_node
+                        || size < 0) {
+                        tex_fatal_undump_error("specification node");
+                    }
                     if lmt_likely(specification_size(node) == size) {
                      // /* already set */
                      // specification_anything_1(node) = anything_1;
@@ -5587,12 +5608,13 @@ void tex_shift_specification_list(halfword shape, int n, int rotate)
         if (rotate) {
             if (n > 0 && count > 0 && n < count && count != n) {
                 size_t size = 0;
+                size_t oldsize = specification_size(shape);
                 memoryword *target = tex_aux_allocate_specification(shape, count, &size);
                 memoryword *source = specification_pointer(shape);
                 halfword m = count - n;
                 memcpy(target, source + n, m * sizeof(memoryword));
                 memcpy(target + m, source, n * sizeof(memoryword));
-                tex_aux_deallocate_specification(source, (halfword) size);
+                tex_aux_deallocate_specification(source, (halfword) oldsize);
                 specification_pointer(shape) = target;
             }
         } else {
@@ -5966,7 +5988,7 @@ scaled tex_effective_glue(halfword parent, halfword n)
 int tex_validate_hlist(halfword n)
 {
     while (n) { 
-        if lmt_likely(node_natures[node_type(n)] & node_nature_hlist) {
+        if lmt_likely(node_type(n) <= max_node_type && (node_natures[node_type(n)] & node_nature_hlist)) {
             n = node_next(n);
         } else { 
             return 0;
@@ -5978,7 +6000,7 @@ int tex_validate_hlist(halfword n)
 int tex_validate_vlist(halfword n)
 {
     while (n) { 
-        if lmt_likely(node_natures[node_type(n)] & node_nature_vlist) {
+        if lmt_likely(node_type(n) <= max_node_type && (node_natures[node_type(n)] & node_nature_vlist)) {
             n = node_next(n);
         } else { 
             return 0;
@@ -5990,7 +6012,7 @@ int tex_validate_vlist(halfword n)
 int tex_validate_mlist(halfword n)
 {
     while (n) { 
-        if lmt_likely(node_natures[node_type(n)] & node_nature_mlist) {
+        if lmt_likely(node_type(n) <= max_node_type && (node_natures[node_type(n)] & node_nature_mlist)) {
             n = node_next(n);
         } else { 
             return 0;

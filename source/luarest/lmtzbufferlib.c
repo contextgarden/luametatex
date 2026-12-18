@@ -383,8 +383,8 @@ inline static zbuffer zbufferlib_aux_get(lua_State *L, int index)
         if (! lua_rawequal(L, -1, -2)) {
             z = NULL;
         }
+        lua_pop(L, 2);
     }
-    lua_pop(L, 2);
     return z;
 }
 
@@ -3116,6 +3116,9 @@ static int mesh_mesh_overlay(lua_State *L, const points index_vertices, const me
             goto DONE;
         }
         seen = newbitset(nofindexrecords);
+        if (! seen.set) {
+            goto DONE;
+        }
         for (int i = 0; i < nofindexrecords; i++) {
             mm_record *indexbounds = &index_records[i];
             if (mesh_boundsoverlap(&bounds, indexbounds, tolerance)) {
@@ -3298,7 +3301,7 @@ static int zbufferlib_edgepoint(lua_State *L)
                 y = vertices->data[a].y + t * (vertices->data[b].y - vertices->data[a].y);
                 z = vertices->data[a].z + t * (vertices->data[b].z - vertices->data[a].z);
             } else {
-                return hastable ? 1 : 0;
+                return 0;
             }
             if (lua_type(L, 7) == LUA_TTABLE) {
                 lua_settop(L, 7); /* to be sure */
@@ -3313,7 +3316,7 @@ static int zbufferlib_edgepoint(lua_State *L)
             return 1;
         }
     }
-    return hastable ? 1 : 0;
+    return 0;
 }
 
 /*tex
@@ -3492,6 +3495,9 @@ static int zbufferlib_stipple_setup(lua_State *L)
                 case LUA_TTABLE:
                     {
                         zb->setup.stipple.noflevels = (int) lua_rawlen(L, -1);
+                        if (zb->setup.stipple.noflevels < zstipple_minnoflevels || zb->setup.stipple.noflevels > zstipple_maxnoflevels) {
+                            zb->setup.stipple.noflevels = 0;
+                        }
                         if (zb->setup.stipple.noflevels >= zstipple_minnoflevels && zb->setup.stipple.noflevels <= zstipple_maxnoflevels) {
                             for (int i = 0; i < zb->setup.stipple.noflevels; i++) {
                                 zb->setup.stipple.levels[i] = (zstippledata) {
@@ -3674,10 +3680,10 @@ static int zbufferlib_stipple_2(lua_State *L)
     return 0;
 }
 
-# define FS_Y_XP  7/16
-# define FS_Y_XM  3/16
-# define FS_YP_X  5/16
-# define FS_YP_XP 1/16
+# define FS_Y_XP  ( 7.0/16.0)
+# define FS_Y_XM  ( 3.0/16.0)
+# define FS_YP_X  ( 5.0/16.0)
+# define FS_YP_XP ( 1.0/16.0)
 
 static inline int imin(int a, int b) { return a < b ? a : b; }
 static inline int imax(int a, int b) { return a > b ? a : b; }

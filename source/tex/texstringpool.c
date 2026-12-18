@@ -133,8 +133,8 @@ static int tex_aux_room_in_string(int wsize)
     if ((lmt_string_pool_state.string_temp_top + wsize) > lmt_string_pool_state.string_temp_allocated) {
         unsigned char *tmp = NULL;
         int size = lmt_string_pool_state.string_temp_allocated + lmt_string_pool_state.string_temp_allocated / 5 + STRING_EXTRA_AMOUNT;
-        if (size < wsize) {
-            size = wsize + STRING_EXTRA_AMOUNT;
+        if (size < lmt_string_pool_state.string_temp_top + wsize) {
+            size = lmt_string_pool_state.string_temp_top + wsize + STRING_EXTRA_AMOUNT;
         }
         tmp = lmt_memory_realloc(lmt_string_pool_state.string_temp, (size_t) size + reserved_temp_string_slots + 1);
         if lmt_likely(tmp) {
@@ -198,6 +198,7 @@ static int tex_aux_room_in_string_pool(int n)
     if (top > lmt_string_pool_state.string_pool_data.top) {
         lmt_string_pool_state.string_pool_data.top = top;
         top -=  cs_offset_value;
+        int needed = top;
         if (top > lmt_string_pool_state.string_pool_data.allocated) {
             lstring *tmp = NULL;
             top = lmt_string_pool_state.string_pool_data.allocated;
@@ -207,6 +208,11 @@ static int tex_aux_room_in_string_pool(int n)
             } while (n > 0);
             if (top > lmt_string_pool_state.string_pool_data.size) {
                 top = lmt_string_pool_state.string_pool_data.size;
+            }
+            if (top < needed) {
+                /*tex the pool maximum was reached: refuse instead of writing out of bounds */
+                tex_overflow_error("pool", needed);
+                return 0;
             }
             if (top > lmt_string_pool_state.string_pool_data.allocated) {
             //  tmp = aux_reallocate_array(lmt_string_pool_state.string_pool, sizeof(lstring), top, reserved_string_slots);
@@ -653,12 +659,21 @@ void tex_undump_string_pool(undumpstream f)
     int n_of_strings;
     int max_length;
     int total_length;
-    undump_int(f, lmt_string_pool_state.string_pool_data.allocated);
-    undump_int(f, lmt_string_pool_state.string_pool_data.top); /* includes cs_offset_value */
-    undump_int(f, lmt_string_pool_state.string_pool_data.ptr); /* includes cs_offset_value */
+    int allocated, top, ptr;
+    undump_int(f, allocated);
+    undump_int(f, top); /* includes cs_offset_value */
+    undump_int(f, ptr); /* includes cs_offset_value */
     undump_int(f, n_of_strings);
     undump_int(f, max_length);
     undump_int(f, total_length);
+    if (allocated < 0 || n_of_strings < 0 || max_length < 0 || total_length < 0
+        || n_of_strings > allocated + reserved_string_slots + 1
+        || ptr < cs_offset_value || top < ptr || top > allocated + reserved_string_slots + cs_offset_value) {
+        tex_fatal_undump_error("string pool");
+    }
+    lmt_string_pool_state.string_pool_data.allocated = allocated;
+    lmt_string_pool_state.string_pool_data.top = top;
+    lmt_string_pool_state.string_pool_data.ptr = ptr;
     lmt_string_pool_state.string_max_length = max_length;
     tex_initialize_string_mem();
     {
@@ -702,6 +717,9 @@ void tex_undump_string_pool(undumpstream f)
             int n, mode;
             undump_int(f, n);
             undump_int(f, mode);
+            if (n < 0 || n > lmt_string_pool_state.string_pool_data.top) {
+                tex_fatal_undump_error("string pool modes");
+            }
             lmt_string_pool_state.string_pool[n].mod = (lstring_mode) mode;
         }
     }

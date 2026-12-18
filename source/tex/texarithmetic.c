@@ -299,12 +299,12 @@ scaled tex_nx_plus_y_posit(halfword p, scaled x, scaled y)
         return y;
     } else {
         double d = tex_posit_to_double(p) * x + y;
-        long long r = llround(d);
-        if (r < -0x3FFFFFFF || r > 0x3FFFFFFF) {
+        /*tex check before llround, as that is UB for out-of-range or non-finite input */
+        if (! isfinite(d) || d > 0x3FFFFFFF || d < -0x3FFFFFFF) {
             lmt_scanner_state.arithmetic_error = 1;
             return 0;
         } else {
-            return (halfword) r;
+            return (halfword) llround(d);
             }
     }
 }

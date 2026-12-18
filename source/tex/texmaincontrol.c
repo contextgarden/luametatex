@@ -506,6 +506,9 @@ static void tex_aux_run_node(void)
         tex_get_token();
         n = node_token_sum(n, cur_chr);
     }
+    if (! n) {
+        return; /*tex harden against crafted/undumped tokens */
+    }
     if (copy_lua_input_nodes_par) {
         n = tex_copy_node_list(n, null);
     }
@@ -802,7 +805,7 @@ static void tex_aux_run_ignore_something(void)
                 halfword token = tex_get_token();
                 do {
                     tex_get_token();
-                } while (cur_tok != token);
+                } while (cur_tok != token && cur_tok != 0); /*tex 0 is end of input */
                 break;
             }
         case ignore_nested_upto_code:
@@ -812,7 +815,9 @@ static void tex_aux_run_ignore_something(void)
                 int level = 1;
                 do {
                     tex_get_token();
-                    if (cur_tok == starttoken) { 
+                    if (cur_tok == 0) { /*tex end of input */
+                        break;
+                    } else if (cur_tok == starttoken) { 
                         ++level;
                     } else if (cur_tok == stoptoken) { 
                         --level;

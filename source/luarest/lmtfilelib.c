@@ -1357,11 +1357,18 @@ int filelib_loadfilex(
     char *buffer = NULL;
     size_t bytes = 0;
     /* we need to get the size */
-    long size = 0;
-    if (fseek(f, 0, SEEK_END) == 0) {
-        size = ftell(f);
-        fseek(f, 0, SEEK_SET);
+    long long size = 0;
+# if defined(_WIN32)
+    if (_fseeki64(f, 0, SEEK_END) == 0) {
+        size = _ftelli64(f);
+        _fseeki64(f, 0, SEEK_SET);
     }
+# else
+    if (fseeko(f, 0, SEEK_END) == 0) {
+        size = ftello(f);
+        fseeko(f, 0, SEEK_SET);
+    }
+# endif
     if (size < 0) {
         fclose(f);
         lua_pushfstring(L, "file '%s' can't be accessed (seek)", filename);

@@ -350,6 +350,9 @@ static void tex_undump_equivalents_mem_hash(undumpstream f)
             undefined = (defined >> 4) & 0xF;
             defined = defined & 0xF;
 # endif
+            if lmt_unlikely(index + (int) undefined + (int) defined > first_register_base) {
+                tex_fatal_undump_error("eqtb hash overflow");
+            }
             if (undefined) {
                 for (int i = 1; i <= undefined; i++) {
                     lmt_hash_state.eqtb[index++] = undef;
@@ -383,6 +386,9 @@ static void tex_undump_equivalents_mem_registers(undumpstream f) /* the old unpa
         unsigned short equivalent;
         undump_uchar(f, different);
         undump_ushort(f, equivalent);
+        if lmt_unlikely(different + equivalent == 0 || index + (int) different + (int) equivalent > eqtb_size + 1) {
+            tex_fatal_undump_error("eqtb register overflow");
+        }
         if (different) {
             undump_things(f, lmt_hash_state.eqtb[index], different);
         }
@@ -416,8 +422,10 @@ static void tex_undump_equivalents_mem_registers(undumpstream f) /* the old unpa
 static void tex_undump_equivalents_mem_extra(undumpstream f)
 {
     undump_int(f, lmt_hash_state.hash_data.ptr);
+    if lmt_unlikely(lmt_hash_state.hash_data.ptr > lmt_hash_state.hash_data.maximum) {
+        tex_fatal_undump_error("eqtb hash extra overflow");
+    }
     if (lmt_hash_state.hash_data.ptr > 0) {
-        /* we get a warning on possible overrun here */
         undump_things(f, lmt_hash_state.eqtb[eqtb_size + 1], lmt_hash_state.hash_data.ptr);
     }
 }

@@ -148,8 +148,11 @@ static int basexxlib_encode_LZW(lua_State *L)
     size_t l;
     const unsigned char *s = (const unsigned char*) luaL_checklstring(L, 1, &l);
     size_t n = 2 * l;
-    char *t = lmt_memory_malloc(n);
+    char *t = lmt_memory_malloc(n ? n : 1);
     int flags = lmt_optinteger(L, 2, LZW_ENCODER_DEFAULTS);
+    if (! t) {
+        return luaL_error(L, "not enough memory");
+    }
     iof *inp = iof_filter_string_reader(s, l);
     iof *out = iof_filter_string_writer(t, n);
     lzw_encode(inp, out, flags);

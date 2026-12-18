@@ -282,13 +282,18 @@ static halfword helperlib_aux_mathprocessed(
 )
 {
     lua_rawgeti(L, 2, id);
-    if (lua_type(L, -1) == LUA_TFUNCTION) { 
+    if (lua_type(L, -1) == LUA_TFUNCTION) {
         int top = lua_gettop(L);
         lua_pushinteger(L, start);
         lua_pushvalue(L, 2);
         lua_pushinteger(L, n);
         lua_pushinteger(L, parent);
-        lua_call(L, 4, 3);
+        if (lua_pcall(L, 4, 3, 0)) {
+            /*tex A failing callback means 'not handled'. */
+            tex_formatted_warning("helper", "mathprocess callback failed: %s", lua_tostring(L, -1));
+            lua_settop(L, top - 1);
+            return 0;
+        }
         *done = lua_toboolean(L, -3);
         *newstart = lmt_opthalfword(L, -2, 0);
         *newinitial = lmt_opthalfword(L, -1, 0);
@@ -482,7 +487,9 @@ static void helperlib_aux_mathstep(lua_State *L, halfword start, halfword n, hal
     lua_pushinteger(L, start);
     lua_pushinteger(L, n);
     lua_pushinteger(L, parent);
-    lua_call(L, 3, 0);
+    if (lua_pcall(L, 3, 0, 0)) {
+        tex_formatted_warning("helper", "mathstep callback failed: %s", lua_tostring(L, -1));
+    }
     lua_settop(L, top - 1);
 }
 

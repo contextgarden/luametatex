@@ -1045,7 +1045,7 @@ static int tex_aux_set_cur_val_by_some_cmd(int code)
                 halfword shape = balance_shape_par;
                 if (shape) {
                     halfword index = tex_scan_integer(0, NULL, NULL);
-                    if (index >= 1) {
+                    if (index >= 1 && index <= specification_count(shape)) {
                         switch (code) {
                             case balance_shape_vsize_code:
                                 cur_val = tex_get_balance_vsize(shape, index);
@@ -6744,6 +6744,8 @@ halfword tex_scan_posit(int optional_equal)
         if (b) {
           CONVERT: /* clang wants { } or ; */
             {
+                /* the exponent loops can fill the whole buffer: force a terminator in bounds */
+                buffer[b < (int) sizeof(buffer) ? b : (int) sizeof(buffer) - 1] = '\0';
                 double d = strtod(buffer, NULL);
                 cur_val = tex_double_to_posit(d).v;
                 return cur_val;

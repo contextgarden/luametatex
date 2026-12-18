@@ -173,7 +173,10 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
     } else if (special == 2) {
         narg++;
     }
-    lmt_lua_state.saved_callback_count++;
+    if (special) {
+        /*tex Only saved-callback runs count as saved. */
+        lmt_lua_state.saved_callback_count++;
+    }
     {
         int i = lua_pcall(L, narg, nres, base);
         if lmt_unlikely(i)  {
@@ -555,8 +558,8 @@ static int callbacklib_found(lua_State *L)
             {
                 const char *s = lua_tostring(L, 1);
                 if (s) {
-                    /* hm, why not start at 1 */
-                    for (int cb = 0; cb < total_callbacks; cb++) {
+                    /* slot 0 is the empty name, so start at 1 */
+                    for (int cb = 1; cb < total_callbacks; cb++) {
                         if (strcmp(lmt_callback_state.items[cb].name, s) == 0) {
                             return cb;
                         }
@@ -574,7 +577,8 @@ static int callbacklib_register(lua_State *L)
     int cb = callbacklib_found(L);
     if (cb > 0) {
         if (lmt_callback_state.items[cb].state & callback_state_frozen) {
-           /*tex Maybe issue a message. */
+            tex_formatted_warning("callbacks", "register: callback '%s' is frozen and can't be changed",
+                lmt_callback_state.items[cb].name);
         } else {
             switch (lua_type(L, 2)) {
                 case LUA_TFUNCTION:
@@ -730,7 +734,7 @@ static int callbacklib_list(lua_State *L)
     lua_createtable(L, 0, total_callbacks);
     for (int cb = 1; cb < total_callbacks; cb++) {
         lua_pushstring(L, lmt_callback_state.items[cb].name);
-        lua_pushboolean(L, lmt_callback_defined(cb));
+        lua_pushboolean(L, lmt_callback_defined(cb) > 0);
         lua_rawset(L, -3);
     }
     return 1;

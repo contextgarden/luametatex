@@ -2274,6 +2274,7 @@ static int mplib_new(lua_State *L)
     MP *mpud = lua_newuserdatauv(L, sizeof(MP *), 2);
     if (mpud) {
         MP mp = NULL;
+        *mpud = NULL; /*tex So the gc metamethod is safe on the error paths. */
         struct MP_options *options = mp_options();
         lua_Number bendtolerance = default_bend_tolerance;
         lua_Number movetolerance = default_move_tolerance;
@@ -3483,7 +3484,7 @@ static int mplib_figure_collect(lua_State *L)
     if (*hh) {
         MP mp = mplib_aux_get_main_instance(L, 1);
         if (mp) {
-            mp_graphic_toss_objects(mp, *hh);
+            mp_graphic_free_objects(mp, *hh);
         }
         *hh = NULL;
     }
@@ -3656,7 +3657,7 @@ static int mplib_object_collect(lua_State *L)
     if (*hh) {
         MP mp = mplib_aux_get_main_instance(L, 1);
         if (mp) { 
-            mp_graphic_toss_object(mp, *hh);
+            mp_graphic_free_object(mp, *hh);
         }
         *hh = NULL;
     }
@@ -5033,10 +5034,18 @@ static int mplib_bytemap_downsample(lua_State *L)
 {
     MP mp = mplib_aux_is_mp(L, 1);
     if (mp) {
-        bytemap_data *source = mp_bytemap_get_by_index(mp, lmt_tointeger(L, 2));
-        bytemap_data *target = mp_bytemap_get_by_index(mp, lmt_tointeger(L, 3));
-        int r = lmt_optinteger(L, 4, 2);
-        if (source && target) { 
+        int si = lmt_tointeger(L, 2);
+        bytemap_data *source = mp_bytemap_get_by_index(mp, si);
+        if (source) {
+            int ti = lmt_optinteger(L, 3, si);
+            bytemap_data *target = mp_bytemap_get_by_index(mp, ti);
+            int r;
+            if (target && target != source) {
+                r = lmt_optinteger(L, 4, 2);
+            } else {
+                target = source;
+                r = lmt_optinteger(L, 3, 2);
+            }
             size_t oldsize = (size_t) target->nx * target->ny * target->nz;
             bytemap_downsample(source, target, r);
             mp->memory_pool[mp_bytemap_data_pool].count -= oldsize;
@@ -5050,14 +5059,36 @@ static int mplib_bytemap_downgrade(lua_State *L)
 {
     MP mp = mplib_aux_is_mp(L, 1);
     if (mp) {
-        bytemap_data *source = mp_bytemap_get_by_index(mp, lmt_tointeger(L, 2));
-        bytemap_data *target = mp_bytemap_get_by_index(mp, lmt_tointeger(L, 3));
-        int r = lmt_optinteger(L, 4, 2);
-        if (source && target) { 
+        int si = lmt_tointeger(L, 2);
+        bytemap_data *source = mp_bytemap_get_by_index(mp, si);
+        if (source) {
+            int ti = lmt_optinteger(L, 3, si);
+            bytemap_data *target = mp_bytemap_get_by_index(mp, ti);
+            int r;
+            if (target && target != source) {
+                r = lmt_optinteger(L, 4, 2);
+            } else {
+                target = source;
+                r = lmt_optinteger(L, 3, 2);
+            }
             size_t oldsize = (size_t) target->nx * target->ny * target->nz;
             bytemap_downgrade(source, target, r);
             mp->memory_pool[mp_bytemap_data_pool].count -= oldsize;
             mp->memory_pool[mp_bytemap_data_pool].count += (size_t) target->nx * target->ny * target->nz;
+        }
+    }
+    return 0;
+}
+
+static int mplib_bytemap_invert(lua_State *L)
+{
+    MP mp = mplib_aux_is_mp(L, 1);
+    if (mp) {
+        int si = lmt_tointeger(L, 2);
+        bytemap_data *source = mp_bytemap_get_by_index(mp, si);
+        if (source) {
+            bytemap_data *target = mp_bytemap_get_by_index(mp, lmt_optinteger(L, 3, si));
+            bytemap_invert(source, target ? target : source);
         }
     }
     return 0;
@@ -5189,6 +5220,7 @@ static const struct luaL_Reg mplib_functions_list[] = {
     { "processbytemap",       mplib_bytemap_process      },
     { "downsamplebytemap",    mplib_bytemap_downsample   },
     { "downgradebytemap",     mplib_bytemap_downgrade    },
+    { "invertbytemap",        mplib_bytemap_invert       },
     /* */
     { "getprimitives",        mplib_getprimitives        }, /* no instance */
     { "getprimitiveorigins",  mplib_getprimitiveorigins  }, /* no instance */

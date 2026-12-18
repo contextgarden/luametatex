@@ -372,7 +372,7 @@ static int nodelib_direct_isloop(lua_State *L)
         }
     }
     lua_pushboolean(L, 0);
-    return 0;
+    return 1;
 }
 
 /*tex Another shortcut: */
@@ -5414,7 +5414,9 @@ static int nodelib_direct_removefromlist(lua_State *L)
                         halfword next = node_next(current);
                         if (current == head) {
                             head = next;
-                            node_prev(next) = null;
+                            if (next) {
+                                node_prev(next) = null;
+                            }
                         } else {
                             tex_try_couple_nodes(node_prev(current), next);
                         }
@@ -5432,7 +5434,9 @@ static int nodelib_direct_removefromlist(lua_State *L)
                 if (node_type(current) == id && (subtype < 0 || node_subtype(current) == subtype)) {
                     if (current == head) {
                         head = next;
-                        node_prev(next) = null;
+                        if (next) {
+                            node_prev(next) = null;
+                        }
                     } else {
                         tex_try_couple_nodes(node_prev(current), next);
                     }
@@ -8251,7 +8255,7 @@ static int nodelib_direct_length(lua_State *L)
     halfword last  = nodelib_valid_direct_from_index(L, 2);
     int      count = 0;
     if (first) {
-        while (first != last) {
+        while (first && first != last) {
             count++;
             first = node_next(first);
         }
@@ -8267,7 +8271,7 @@ static int nodelib_direct_count(lua_State *L)
     halfword    last  = nodelib_valid_direct_from_index(L, 3);
     int count = 0;
     if (first) {
-        while (first != last) {
+        while (first && first != last) {
             if (node_type(first) == id) {
                 count++;
             }
@@ -8873,7 +8877,7 @@ static int nodelib_common_getfield(lua_State *L, int direct, halfword n)
                                         } else if (lua_key_eq(s, width)) {
                                             lua_pushinteger(L, noad_width(n));
                                         } else if (lua_key_eq(s, height)) {
-                                            lua_pushinteger(L, radical_depth(n));
+                                            lua_pushinteger(L, radical_height(n));
                                         } else if (lua_key_eq(s, depth)) {
                                             lua_pushinteger(L, radical_depth(n));
                                         } else if (lua_key_eq(s, size)) {
@@ -9151,6 +9155,9 @@ static int nodelib_direct_getfield(lua_State *L)
 static int nodelib_userdata_index(lua_State *L)
 {
     halfword n = *((halfword *) lua_touserdata(L, 1));
+    if (n && ! _valid_node_(n)) {
+        n = null; /* stale userdata, the node was freed */
+    }
     if (n) {
         return nodelib_common_getfield(L, 0, n);
     } else {
@@ -9401,7 +9408,7 @@ static int nodelib_common_setfield(lua_State *L, int direct, halfword n)
                             } else if (lua_key_eq(s, penalty)) {
                                 glue_penalty(n) = (halfword) lmt_roundnumber(L, 3);
                             } else if (lua_key_eq(s, options)) {
-                                glue_options(n) |= lmt_tohalfword(L, 3);
+                                glue_options(n) = lmt_tohalfword(L, 3);
                             } else if (lua_key_eq(s, callback)) {
                                 glue_callback(n) = lmt_tohalfword(L, 3);
                             } else {
@@ -9423,7 +9430,7 @@ static int nodelib_common_setfield(lua_State *L, int direct, halfword n)
                             } else if (lua_key_eq(s, nepalty)) {
                                 penalty_tnuoma(n) = lmt_tohalfword(L, 3);
                             } else if (lua_key_eq(s, options)) {
-                                penalty_options(n) |= lmt_tohalfword(L, 3);
+                                penalty_options(n) = lmt_tohalfword(L, 3);
                             } else {
                                 goto CANTSET;
                             }
@@ -9475,7 +9482,7 @@ static int nodelib_common_setfield(lua_State *L, int direct, halfword n)
                             }
                             return 0;
                         case whatsit_node:
-                            return 0;
+                            goto CANTSET;
                         case par_node:
                             /*tex
                                 This whole model has been overhauled with more parameters, subtypes 
@@ -9583,7 +9590,7 @@ static int nodelib_common_setfield(lua_State *L, int direct, halfword n)
                             } else if (lua_key_eq(s, penalty)) {
                                 math_penalty(n) = lmt_tohalfword(L, 3);
                             } else if (lua_key_eq(s, options)) {
-                                math_options(n) |= lmt_tohalfword(L, 3);
+                                math_options(n) = lmt_tohalfword(L, 3);
                             } else if (lua_key_eq(s, tolerance)) {
                                 math_tolerance(n) = lmt_tohalfword(L, 3);
                             } else if (lua_key_eq(s, pretolerance)) {
@@ -9594,20 +9601,20 @@ static int nodelib_common_setfield(lua_State *L, int direct, halfword n)
                             return 0;
                         case style_node:
                             if (lua_key_eq(s, style)) {
-                                style_style(n) = (quarterword) lmt_get_math_style(L, 2, text_style);
+                                style_style(n) = (quarterword) lmt_get_math_style(L, 3, text_style);
                             } else if (lua_key_eq(s, scale)) {
                                 style_scale(n) = (halfword) lmt_roundnumber(L, 3);
                             } else if (lua_key_eq(s, glyphscale)) {
                                 style_glyph_scale(n) = (halfword) lmt_roundnumber(L, 3);
                             } else {
-                                /* return nodelib_cantset(L, n, s); */
+                                goto CANTSET;
                             }
                             return 0;
                         case parameter_node:
                             if (lua_key_eq(s, style)) {
-                                parameter_style(n) = (quarterword) lmt_get_math_style(L, 2, text_style);
+                                parameter_style(n) = (quarterword) lmt_get_math_style(L, 3, text_style);
                             } else if (lua_key_eq(s, name)) {
-                                parameter_name(n) = lmt_get_math_parameter(L, 2, parameter_name(n));
+                                parameter_name(n) = lmt_get_math_parameter(L, 3, parameter_name(n));
                             } else if (lua_key_eq(s, value)) {
                                 halfword code = parameter_name(n);
                                 if (code < 0 || code >= math_parameter_last) {
@@ -9617,6 +9624,8 @@ static int nodelib_common_setfield(lua_State *L, int direct, halfword n)
                                 } else {
                                     parameter_value(n) = lmt_tohalfword(L, 3);
                                 }
+                            } else {
+                                goto CANTSET;
                             }
                             return 0;
                         case simple_noad:
@@ -9668,7 +9677,7 @@ static int nodelib_common_setfield(lua_State *L, int direct, halfword n)
                                         } else if (lua_key_eq(s, width)) {
                                             noad_width(n) = lmt_roundnumber(L, 3);
                                         } else if (lua_key_eq(s, height)) {
-                                            radical_depth(n) = lmt_roundnumber(L, 3);
+                                            radical_height(n) = lmt_roundnumber(L, 3);
                                         } else if (lua_key_eq(s, depth)) {
                                             radical_depth(n) = lmt_roundnumber(L, 3);
                                         } else if (lua_key_eq(s, size)) {
@@ -9904,12 +9913,15 @@ static int nodelib_common_setfield(lua_State *L, int direct, halfword n)
                     lmt_lua_state.last_node_error = lua_set_field_error;
                     goto MESSAGE;
                   IGNORESET:
-                    lmt_lua_state.last_node_error = lua_get_ignore_error;
+                    lmt_lua_state.last_node_error = lua_set_ignore_error;
                   MESSAGE:
                     return lmt_lua_state.ignore_node_error ? 0 : luaL_error(L,"you can't set field %s in a %s node (%d)", s, lmt_interface.node_data[t].name, n);
                 }
                 return 0;
             }
+        default:
+            lmt_lua_state.last_node_error = lua_set_field_error;
+            return lmt_lua_state.ignore_node_error ? 0 : luaL_error(L, "you can't set a field with a %s key in a %s node (%d)", luaL_typename(L, 2), lmt_interface.node_data[node_type(n)].name, n);
     }
     return 0;
 }
@@ -9920,14 +9932,14 @@ static int nodelib_common_setfield(lua_State *L, int direct, halfword n)
 
 static int nodelib_shared_getnodeerrorvalues(lua_State *L)
 {
-    lua_createtable(L, 6, 1);
+    lua_createtable(L, 8, 0);
     lua_set_string_by_index(L, lua_no_node_error,    "none");
     lua_set_string_by_index(L, lua_new_node_error,   "newnode");
     lua_set_string_by_index(L, lua_set_field_error,  "setfield");
     lua_set_string_by_index(L, lua_get_field_error,  "getfield");
     lua_set_string_by_index(L, lua_set_node_error,   "setnode");
     lua_set_string_by_index(L, lua_get_node_error,   "getnode");
-    lua_set_string_by_index(L, lua_set_ignore_error, "getignore");
+    lua_set_string_by_index(L, lua_set_ignore_error, "setignore");
     lua_set_string_by_index(L, lua_get_ignore_error, "getignore");
     return 1;
 }
@@ -9936,7 +9948,7 @@ static int nodelib_shared_setnodeerror(lua_State *L)
 {
     lmt_lua_state.ignore_node_error = lua_toboolean(L, 1);
     lmt_lua_state.last_node_error = lua_no_node_error;
-    return 1;
+    return 0;
 }
 
 static int nodelib_shared_getnodeerror(lua_State *L)
@@ -9960,6 +9972,9 @@ static int nodelib_direct_setfield(lua_State *L)
 static int nodelib_userdata_newindex(lua_State *L)
 {
     halfword n = *((halfword *) lua_touserdata(L, 1));
+    if (n && ! _valid_node_(n)) {
+        n = null; /* stale userdata, the node was freed */
+    }
     if (n) {
         nodelib_common_setfield(L, 0, n);
     }
@@ -10079,8 +10094,8 @@ static int nodelib_direct_ligaturing(lua_State *L)
             node_tail(tmp_head) = t;
             t = tex_handle_ligaturing(tmp_head, t);
             tex_try_couple_nodes(p, node_next(tmp_head));
-            lua_pushinteger(L, node_next(tmp_head));
-            lua_pushinteger(L, t);
+            nodelib_push_direct_or_nil(L, node_next(tmp_head));
+            nodelib_push_direct_or_nil(L, t);
             lua_pushboolean(L, 1);
             tex_flush_node(tmp_head);
             return 3;
@@ -10107,7 +10122,7 @@ static int nodelib_direct_kerning(lua_State *L)
             node_tail(tmp_head) = t;
             t = tex_handle_kerning(tmp_head, t);
             tex_try_couple_nodes(p, node_next(tmp_head));
-            lua_pushinteger(L, node_next(tmp_head));
+            nodelib_push_direct_or_nil(L, node_next(tmp_head));
             if (t) {
                 lua_pushinteger(L, t);
             } else {
@@ -10143,8 +10158,8 @@ static int nodelib_direct_hyphenating(lua_State *L)
     } else {
         /*tex We could consider setting |h| and |t| to |null|. */
     }
-    lua_pushinteger(L, h);
-    lua_pushinteger(L, t);
+    nodelib_push_direct_or_nil(L, h);
+    nodelib_push_direct_or_nil(L, t);
     lua_pushboolean(L, 1);
     return 3;
 }
@@ -10159,7 +10174,7 @@ static int nodelib_direct_collapsing(lua_State *L)
         halfword c4 = lmt_optinteger(L, 5, 0x2019);
         tex_collapse_list(h, c1, c2, c3, c4);
     }
-    lua_pushinteger(L, h);
+    nodelib_push_direct_or_nil(L, h);
     return 1;
 }
 
@@ -10868,7 +10883,10 @@ static int nodelib_shared_todirect(lua_State* L)
         else {
             lua_pushnil(L);
         }
-    } /* else assume direct and returns argument */
+    } else {
+        /* assume direct and return the argument itself */
+        lua_pushvalue(L, 1);
+    }
     return 1;
 }
 
@@ -10973,7 +10991,7 @@ static int nodelib_direct_check_char(lua_State* L, halfword n)
                         break;
                     }
                 case 5:
-                    /* (node,scale,xscale,yscale) */
+                    /* (node,font,scale,xscale,yscale) */
                     if (lua_tointeger(L, 3) == glyph_scale(n) && lua_tointeger(L, 4) == glyph_x_scale(n) && lua_tointeger(L, 5) == glyph_y_scale(n)) {
                         goto OKAY;
                     } else {
@@ -11117,7 +11135,8 @@ static int nodelib_direct_isnextchar(lua_State *L)
             return 2; /* next false */
         }
     } else {
-        return 0;
+        lua_pushnil(L);
+        return 1;
     }
 }
 
@@ -11147,7 +11166,8 @@ static int nodelib_direct_isprevchar(lua_State *L)
             return 2;
         }
     } else {
-        return 0;
+        lua_pushnil(L);
+        return 1;
     }
 }
 
@@ -11210,7 +11230,8 @@ static int nodelib_direct_isnextcharsetcheck(lua_State *L)
             }
         }
     }
-    return 0;
+    lua_pushnil(L);
+    return 1;
 }
 
 static int nodelib_direct_isprevcharsetcheck(lua_State *L)
@@ -11247,7 +11268,8 @@ static int nodelib_direct_isprevcharsetcheck(lua_State *L)
             }
         }
     }
-    return 0;
+    lua_pushnil(L);
+    return 1;
 }
 
 static int nodelib_direct_ischardiscsetcheck(lua_State *L)
@@ -11269,7 +11291,8 @@ static int nodelib_direct_ischardiscsetcheck(lua_State *L)
         lua_pushboolean(L, b);
         return 1;
     }
-    return 0;
+    lua_pushnil(L);
+    return 1;
 }
 
 /* */
@@ -11312,7 +11335,8 @@ static int nodelib_direct_isnextglyph(lua_State *L)
         }
         return 3;
     } else {
-        return 0;
+        lua_pushnil(L);
+        return 1;
     }
 }
 
@@ -11331,7 +11355,8 @@ static int nodelib_direct_isprevglyph(lua_State *L)
         }
         return 3;
     } else {
-        return 0;
+        lua_pushnil(L);
+        return 1;
     }
 }
 
@@ -12074,7 +12099,7 @@ static int nodelib_aux_no_right(halfword n, halfword r, halfword l)
         return 1;
     } else {
         n = node_next(n);
-        if (node_type(n) == disc_node) {
+        if (n && node_type(n) == disc_node) {
             n = disc_no_break_head(n);
         }
         if (n && node_type(n) == glyph_node && tex_has_glyph_option(n, (singleword) l)) {
@@ -12326,8 +12351,8 @@ static int nodelib_direct_getmvllist(lua_State *L)
     halfword head = null;
     halfword tail = null;
     halfword mvl  = tex_current_mvl(&head, &tail);
-    lua_pushinteger(L, head);
-    lua_pushinteger(L, tail);
+    nodelib_push_direct_or_nil(L, head);
+    nodelib_push_direct_or_nil(L, tail);
     lua_pushinteger(L, mvl);
     return 3;
 }
@@ -12731,7 +12756,7 @@ static int nodelib_direct_setfontcheck(lua_State *L)
     if (n && node_type(n) == font_spec_node) {
         if (lua_gettop(L) == 2) { 
             halfword g = nodelib_valid_direct_from_index(L, 2);
-            switch (node_type(g)) { 
+            if (g) switch (node_type(g)) {
                 case glyph_node:
                  // memcpy(&(font_spec_scale(n)), &(glyph_scale(g)), 2 * sizeof(memoryword));
                     font_spec_scale  (n) = glyph_scale  (g);
@@ -12779,8 +12804,9 @@ static int nodelib_direct_getfontcheck(lua_State *L)
         lua_pushinteger(L, font_spec_x_scale   (n));
         lua_pushinteger(L, font_spec_y_scale   (n));
         return 5;
-    } else { 
-        return 0;
+    } else {
+        lua_pushnil(L);
+        return 1;
     }
 }
 
@@ -13807,17 +13833,28 @@ void lmt_push_node_to_callback(lua_State *L, halfword n)
 
 halfword lmt_pop_node_from_callback(lua_State *L, int index)
 {
+    int direct = (lmt_callback_state.options & callback_option_direct) != 0;
     switch (lua_type(L, index)) {
         case LUA_TNIL:
         case LUA_TBOOLEAN:
             return null;
         case LUA_TNUMBER:
-            return (lmt_callback_state.options & callback_option_direct) ? nodelib_valid_direct_from_index(L, index) : lmt_check_isnode(L, index);
+            if (direct) {
+                halfword n = lmt_tohalfword(L, index);
+                if (n && _valid_node_(n)) {
+                    return n;
+                }
+            }
+            break;
         case LUA_TUSERDATA:
-            return (lmt_callback_state.options & callback_option_direct) ? null : lmt_check_isnode(L, index);
+            if (! direct) {
+                return lmt_check_isnode(L, index);
+            }
+            break;
         default:
-            return (lmt_callback_state.options & callback_option_direct) ? null : lmt_check_isnode(L, index);
+            break;
     }
+    return luaL_error(L, "invalid node returned from callback");
 }
 
 halfword lmt_take_callback_node(lua_State *L, int callback, int index, halfword *input)
@@ -14079,7 +14116,7 @@ void lmt_around_linebreak_callback(
                         halfword list = lmt_take_callback_node(L, callback_id, -1, &start);
                         tex_try_couple_nodes(head, list);
                         /*tex redundant as we set top anyway */
-                        lua_pop(L, 2);
+                        lua_pop(L, 1);
                         /*tex find tail in order to update tail */
                         *tail = tex_tail_of_node_list(head);
                         lmt_callback_wrapup(L, top);
@@ -14484,9 +14521,9 @@ int lmt_par_pass_callback(
                     if (lua_type(L, -1) == LUA_TBOOLEAN) {
                         *repeat = lua_toboolean(L, -1);
                     }
+                    lmt_callback_wrapup(L, top);
                 }
             }
-            lmt_callback_wrapup(L, top);
             return result;
         }
  // }

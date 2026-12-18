@@ -641,6 +641,8 @@ static void serverlib_aux_process_request(
                         luaL_addstring(&buffer, lua_tostring(L, -1));
                         luaL_addstring(&buffer, "\r\n");
                     } else if (lua_type(L, -2) == LUA_TNUMBER && lua_isstring(L, -1)) {
+                        luaL_addstring(&buffer, lua_tostring(L, -2));
+                        luaL_addstring(&buffer, ": ");
                         luaL_addstring(&buffer, lua_tostring(L, -1));
                         luaL_addstring(&buffer, "\r\n");
                     }

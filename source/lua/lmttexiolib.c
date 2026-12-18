@@ -209,7 +209,13 @@ static void texiolib_aux_print_stdout(lua_State *L, const char *extra, int extra
                     lmt_memory_free(lmt_print_state.loggable_info);
                     lmt_print_state.loggable_info = v;
                 } else {
-                    lmt_print_state.loggable_info = lmt_memory_strdup(s);
+                    /*tex Use the Lua string length: it can contain NUL bytes. */
+                    char *v = (char *) lmt_memory_malloc(s_len + 1);
+                    if (v) {
+                        memcpy(v, s, s_len);
+                        v[s_len] = '\0';
+                    }
+                    lmt_print_state.loggable_info = v;
                 }
             }
         }
@@ -317,7 +323,12 @@ static int texiolib_getinputindex(lua_State *L)
 
 static int texiolib_getsourcefilename(lua_State *L)
 {
-    lua_pushstring(L, lmt_input_state.in_stack[lmt_input_state.in_stack_data.ptr].full_source_filename);
+    const char *s = lmt_input_state.in_stack[lmt_input_state.in_stack_data.ptr].full_source_filename;
+    if (s) {
+        lua_pushstring(L, s);
+    } else {
+        lua_pushnil(L);
+    }
     return 1;
 }
 

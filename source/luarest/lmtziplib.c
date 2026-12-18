@@ -69,7 +69,11 @@ static int ziplib_aux_compress(
 static int ziplib_compress(lua_State *L) /* data compresslevel method window memory strategy */
 {
     const char *data = luaL_checkstring(L, 1);
-    int size = (int) lua_rawlen(L, 1);
+    size_t rawsize = lua_rawlen(L, 1);
+    if (rawsize > 0xFFFFFFFFULL) {
+        return luaL_error(L, "string too large to compress (> 4 GiB)");
+    }
+    int size = (int) rawsize;
     int level = lmt_optinteger(L, 2, Z_DEFAULT_COMPRESSION);
     int method = lmt_optinteger(L, 3, Z_DEFLATED);
     int window = lmt_optinteger(L, 4, 15);
@@ -81,7 +85,11 @@ static int ziplib_compress(lua_State *L) /* data compresslevel method window mem
 static int ziplib_compresssize(lua_State *L) /* data size compresslevel window */
 {
     const char *data = luaL_checkstring(L, 1);
-    int size = (int) lua_rawlen(L, 1);
+    size_t rawsize = lua_rawlen(L, 1);
+    if (rawsize > 0xFFFFFFFFULL) {
+        return luaL_error(L, "string too large to compress (> 4 GiB)");
+    }
+    int size = (int) rawsize;
     int buffersize = lmt_optinteger(L, 2, ziplib_buffer_size);
     int level = lmt_optinteger(L, 3, Z_DEFAULT_COMPRESSION);
     int window = lmt_optinteger(L, 4, 15); /* like decompresssize */
@@ -91,7 +99,11 @@ static int ziplib_compresssize(lua_State *L) /* data size compresslevel window *
 static int ziplib_decompress(lua_State *L)
 {
     const char *data = luaL_checkstring(L, 1);
-    int size = (int) lua_rawlen(L, 1);
+    size_t rawsize = lua_rawlen(L, 1);
+    if (rawsize > 0xFFFFFFFFULL) {
+        return luaL_error(L, "string too large to decompress (> 4 GiB)");
+    }
+    int size = (int) rawsize;
     int window = lmt_optinteger(L, 2, 15);
     int state;
     z_stream zipstream;
@@ -135,7 +147,11 @@ static int ziplib_decompress(lua_State *L)
 static int ziplib_decompresssize(lua_State *L)
 {
     const char *data = luaL_checkstring(L, 1);
-    int size = (int) lua_rawlen(L, 1);
+    size_t rawsize = lua_rawlen(L, 1);
+    if (rawsize > 0xFFFFFFFFULL) {
+        return luaL_error(L, "string too large to decompress (> 4 GiB)");
+    }
+    int size = (int) rawsize;
     int targetsize = lmt_tointeger(L, 2);
     int window = lmt_optinteger(L, 3, 15);
     int state;
@@ -154,12 +170,11 @@ static int ziplib_decompresssize(lua_State *L)
         zipstream.next_out = (ziplib_out_char_ptr) luaL_buffinitsize(L, &buffer, (lua_Integer) targetsize + 100);
         zipstream.avail_out = targetsize + 100;
         state = inflate(&zipstream, Z_NO_FLUSH); /* maybe Z_FINISH buffer large enough */
-        if (state != Z_OK && state != Z_STREAM_END) {
+        if (state != Z_STREAM_END) {
             lua_pushnil(L);
-        } else if (zipstream.avail_in == 0) {
-            luaL_pushresultsize(&buffer, targetsize);
         } else {
-            lua_pushnil(L);
+            /* push what was actually decompressed, not the claimed size */
+            luaL_pushresultsize(&buffer, (size_t) targetsize + 100 - zipstream.avail_out);
         }
         inflateEnd(&zipstream);
     } else {
@@ -172,7 +187,10 @@ static int ziplib_adler32(lua_State *L)
 {
     int checksum = lmt_optinteger(L, 2, 0);
     size_t buffersize = 0;
-    const char *buffer = lua_tolstring(L, 1, &buffersize);
+    const char *buffer = luaL_checklstring(L, 1, &buffersize);
+    if (buffersize > 0xFFFFFFFFULL) {
+        return luaL_error(L, "string too large (> 4 GiB)");
+    }
     checksum = adler32(checksum, (ziplib_in_char_ptr) buffer, (unsigned int) buffersize);
     lua_pushinteger(L, checksum);
     return 1;
@@ -182,7 +200,10 @@ static int ziplib_crc32(lua_State *L)
 {
     int checksum = lmt_optinteger(L, 2, 0);
     size_t buffersize = 0;
-    const char *buffer = lua_tolstring(L, 1, &buffersize);
+    const char *buffer = luaL_checklstring(L, 1, &buffersize);
+    if (buffersize > 0xFFFFFFFFULL) {
+        return luaL_error(L, "string too large (> 4 GiB)");
+    }
     checksum = crc32(checksum, (ziplib_in_char_ptr) buffer, (unsigned int) buffersize);
     lua_pushinteger(L, checksum);
     return 1;

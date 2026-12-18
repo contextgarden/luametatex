@@ -96,8 +96,9 @@ static posit_t *positlib_get(lua_State *L, int i)
                 if (p && lua_getmetatable(L, i)) {
                     lua_get_metatablelua(posit_instance);
                     if (! lua_rawequal(L, -1, -2)) {
-                     // tex_formatted_error("posit lib", "lua <posit> expected, not an object with type %s", luaL_typename(L, i));
-                        p = NULL;
+                        lua_pop(L, 2);
+                        luaL_error(L, "lua <posit> expected, not an object with type %s", luaL_typename(L, i));
+                        return NULL;
                     }
                     lua_pop(L, 2);
                 }
@@ -120,6 +121,7 @@ static posit_t *positlib_get(lua_State *L, int i)
         default:
             {
                 posit p = positlib_push(L);
+                p->v = 0;
                 lua_replace(L, i);
                 return p;
             }
@@ -405,9 +407,10 @@ static int positlib_modf(lua_State *L)
     posit a = positlib_get(L, 1);
     posit p = positlib_push(L);
     posit q = positlib_push(L);
-    double d; 
+    double d;
     *q = double_to_posit(modf(posit_to_double(*a),&d));
     *p = double_to_posit(d);
+    lua_insert(L, -2); /* integer part first, like math.modf */
     return 2;
 }
 
@@ -464,12 +467,13 @@ static int positlib_rotate(lua_State *L)
     posit a = positlib_get(L, 1);
     lua_Integer n = luaL_optinteger(L, 2, 1);
     posit p = positlib_push(L);
-    if (n > 0) { 
-        p->v = (a->v >> n) | (a->v << (posit_bits - n));
+    unsigned int m = (unsigned int) (((n % posit_bits) + posit_bits) % posit_bits);
+    if (n > 0) {
+        p->v = m ? ((a->v >> m) | (a->v << (posit_bits - m))) : a->v;
     } else if (n < 0) {
-        p->v = (a->v << n) | (a->v >> (posit_bits - n));
+        p->v = m ? ((a->v << m) | (a->v >> (posit_bits - m))) : a->v;
     } else {
-        p->v = a->v; 
+        p->v = a->v;
     }
     return 1;
 }
@@ -479,12 +483,13 @@ static int positlib_shift(lua_State *L)
     posit a = positlib_get(L, 1);
     lua_Integer shift = luaL_optinteger(L, 2, 1);
     posit p = positlib_push(L);
-    if (shift > 0) { 
-        p->v = (a->v >> shift) & 0xFFFFFFFF;
-    } else if (shift < 0) { 
-        p->v = (a->v << -shift) & 0xFFFFFFFF;
-    } else { 
-        p->v = a->v; 
+    unsigned int m = (unsigned int) (((shift % posit_bits) + posit_bits) % posit_bits);
+    if (shift > 0) {
+        p->v = (a->v >> m) & 0xFFFFFFFF;
+    } else if (shift < 0) {
+        p->v = (a->v << m) & 0xFFFFFFFF;
+    } else {
+        p->v = a->v;
     }
     return 1;
 }
@@ -494,16 +499,18 @@ static int positlib_left(lua_State *L)
     posit a = positlib_get(L, 1);
     lua_Integer shift = luaL_optinteger(L, 2, 1);
     posit p = positlib_push(L);
-    p->v = (a->v << shift) & 0xFFFFFFFF;
+    unsigned int m = (unsigned int) (((shift % posit_bits) + posit_bits) % posit_bits);
+    p->v = (a->v << m) & 0xFFFFFFFF;
     return 1;
 }
 
 static int positlib_right(lua_State *L) 
 {
     posit_t *a = positlib_get(L, 1);
-    lua_Integer shift = - luaL_optinteger(L, 2, 1);
+    lua_Integer shift = luaL_optinteger(L, 2, 1);
     posit_t *p = positlib_push(L);
-    p->v = (a->v >> shift) & 0xFFFFFFFF;
+    unsigned int m = (unsigned int) (((shift % posit_bits) + posit_bits) % posit_bits);
+    p->v = (a->v >> m) & 0xFFFFFFFF;
     return 1;
 }
  
@@ -560,9 +567,9 @@ static int positlib_to_char(lua_State *L)
 
 static int positlib_from_char(lua_State *L)
 {
-    size_t l; 
+    size_t l = 0;
     const char *s = lua_tolstring(L, 1, &l);
-    if (l == 1) {
+    if (s && l == 1) {
         posit8_t p = { .v = (uint8_t) s[0] };
         lua_pushnumber(L, convertP8ToDouble(p));
     } else { 
@@ -573,9 +580,9 @@ static int positlib_from_char(lua_State *L)
 
 static int positlib_expand(lua_State *L)
 {
-    size_t size;
+    size_t size = 0;
     const char *data = lua_tolstring(L, 1, &size);
-    if (size > 0) {
+    if (data && size > 0) {
         char *temp = lmt_memory_malloc(size);
         if (temp) {
             int expansion = lmt_optinteger(L, 2, 255);
@@ -587,8 +594,9 @@ static int positlib_expand(lua_State *L)
             lmt_memory_free(temp);
             return 1;
         }
-    } 
-    return 0;
+    }
+    lua_pushnil(L);
+    return 1;
 }
 
 static const luaL_Reg positlib_function_list[] =

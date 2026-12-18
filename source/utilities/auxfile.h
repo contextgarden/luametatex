@@ -120,7 +120,13 @@
     extern int     aux_utf8_rename      (const char *oldname, const char *newname);
 
     extern int     aux_utf8_setargv     (char * **av, char **argv, int argc);
+
+    /*tex
+        Own executable path derived from the given name: expanded when it contains a
+        directory separator, otherwise resolved via the module path (Windows) or PATH (posix).
+    */
     extern char   *aux_utf8_getownpath  (const char *file);
+
     extern char   *aux_utf8_readlink    (const char *file);
     extern char   *aux_utf8_canonicalize(const char *file);
     extern char   *aux_utf8_expandpath  (const char *file);

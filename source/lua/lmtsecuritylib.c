@@ -6,7 +6,7 @@
 
 static inline int security_target_okay(int target)
 {
-    return target >= security_generic && target <= security_client;
+    return target >= security_generic && target <= security_last;
 }
 
 static void securitylib_initialize(lua_State *L)
@@ -29,6 +29,9 @@ static int securitylib_setchecker(lua_State *L)
         } else if (lmt_lua_state.security_states[target] == security_state_frozen) {
             return luaL_error(L, "security checker for target %d is frozen and cannot be (re)set", target);
         } else {
+            if (lmt_lua_state.security_checkers[target] != LUA_NOREF) {
+                luaL_unref(L, LUA_REGISTRYINDEX, lmt_lua_state.security_checkers[target]);
+            }
             lmt_lua_state.security_checkers[target] = luaL_ref(L, LUA_REGISTRYINDEX);
             lmt_lua_state.security_states  [target] = freeze ? security_state_frozen : security_state_set;
             return 0;
@@ -62,8 +65,13 @@ bool lmt_valid_target(lua_State *L, int target, const char *str, int action)
             }
             lua_pushstring(L, str);
             lua_pushinteger(L, action);
-            lua_call(L, generic ? 3 : 2, 1);
-            valid = lua_toboolean(L, -1);
+            if (lua_pcall(L, generic ? 3 : 2, 1, 0)) {
+                /*tex A failing checker means no access. */
+                tex_formatted_warning("security", "checker for target %d failed: %s", target, lua_tostring(L, -1));
+                valid = false;
+            } else {
+                valid = lua_toboolean(L, -1);
+            }
             lua_pop(L, 1);
         }
         return valid;

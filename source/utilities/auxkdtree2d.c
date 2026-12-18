@@ -131,8 +131,8 @@ static kd2_node kd2_delete_entry(kd2_node root, kd2_point p, int current_dim)
             } else if (root->left) {
                 kd2_node min = kd2_min(root->left, current_dim);
                 root->point = min->point;
-                root->right = kd2_delete_entry(root->left, &(min->point), next_dim);
-                root->left  = NULL;
+                /* the remaining left subtree keeps holding the smaller values: attach left */
+                root->left = kd2_delete_entry(root->left, &(min->point), next_dim);
             }
         } else if (kd2_get(p, current_dim) < kd2_get(&(root->point), current_dim)) {
             root->left = kd2_delete_entry(root->left, p, next_dim);
@@ -187,11 +187,43 @@ kd2_node kd2_nearest(kd2_node root, kd2_point p)
 
 void kd2_flush(kd2_node root)
 {
-    if (root) {
-        kd2_flush(root->left);
-        kd2_flush(root->right);
-        lmt_memory_free(root);
+    /*tex
+        Iterative post-order with an explicit stack, so that degenerate deep trees cannot
+        overflow the C stack. (A Morris-style threaded walk cannot free in place: a threaded
+        left child is freed before its parent unlinks it, leaving a dangling pointer.)
+    */
+    size_t cap = 64;
+    size_t n   = 0;
+    kd2_node *stack = lmt_memory_malloc(cap * sizeof(kd2_node));
+    if (! stack) {
+        return; /*tex Leak rather than crash on out-of-memory. */
     }
+    kd2_node last = NULL;
+    while (root || n) {
+        while (root) {
+            if (n == cap) {
+                size_t next = cap * 2;
+                kd2_node *grown = lmt_memory_realloc(stack, next * sizeof(kd2_node));
+                if (! grown) {
+                    lmt_memory_free(stack);
+                    return; /*tex Leak rather than crash on out-of-memory. */
+                }
+                stack = grown;
+                cap   = next;
+            }
+            stack[n++] = root;
+            root = root->left;
+        }
+        kd2_node node = stack[n - 1];
+        if (node->right && node->right != last) {
+            root = node->right;
+        } else {
+            --n;
+            lmt_memory_free(node);
+            last = node;
+        }
+    }
+    lmt_memory_free(stack);
 }
 
 static kd2_node kd2_found_entry(kd2_node root, kd2_point p, int current_dim)

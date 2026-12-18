@@ -304,6 +304,7 @@ static void fontlib_aux_font_char_from_lua(lua_State *L, halfword f, int i, int 
             set_font_text_control(f, text_control_expansion);
             set_charinfo_expansion(co, target);
         }
+        /*tex Compression was added later and effectively defaults to the expansion value. */
         set_numeric_field_by_index(target, compression, target);
         if (target) { 
             set_font_text_control(f, text_control_expansion);
@@ -672,7 +673,12 @@ static int lmt_font_from_lua(lua_State *L, int f)
         if (! no_math) {
             fontlib_aux_read_lua_math_parameters(L, f);
         }
-        lmt_font_state.fonts[f]->weight = 65.536 * lmt_font_state.fonts[f]->design_size / lmt_font_state.fonts[f]->size;
+        if (lmt_font_state.fonts[f]->size > 0) {
+            lmt_font_state.fonts[f]->weight = 65.536 * lmt_font_state.fonts[f]->design_size / lmt_font_state.fonts[f]->size;
+        } else {
+            /*tex A zero size would divide by zero; fall back to the design size (weight 1.0). */
+            lmt_font_state.fonts[f]->weight = 65.536;
+        }
         /*tex The characters. */
         lua_push_key(characters);
         if lmt_likely(lua_rawget(L, -2) == LUA_TTABLE) {
@@ -822,6 +828,7 @@ static void lmt_quality_from_lua(lua_State *L, int f)
                     if (! has_charinfo_tag(co, expansion_tag)) {
                         set_numeric_field_by_index(target, expansion, scaling_factor);
                         set_charinfo_expansion(co, target);
+                        /*tex Compression was added later and effectively defaults to the expansion value. */
                         set_numeric_field_by_index(target, compression, target);
                         set_charinfo_compression(co, target);
                         set_charinfo_tag(co, expansion_tag);
@@ -873,7 +880,7 @@ static int fontlib_current(lua_State *L)
                 luaL_error(L, "expected a valid font id");
             }
         } else {
-            /* silenty recover */
+            /* silently recover */
         }
     }
     lua_pushinteger(L, cur_font_par);

@@ -109,6 +109,11 @@ void tex_initialize_input_state(void)
 static bool tex_aux_room_on_input_stack(void) /* quite similar to save_stack checker so maybe share */
 {
     int top = lmt_input_state.input_stack_data.ptr;
+    if lmt_unlikely(top > lmt_input_state.input_stack_data.size) {
+        /*tex the requested ptr exceeds the maximum: the caller would write out of bounds */
+        tex_overflow_error("input", top);
+        return false;
+    }
     if (top > lmt_input_state.input_stack_data.top) {
         int previous_top = lmt_input_state.input_stack_data.top;
         lmt_input_state.input_stack_data.top = top;
@@ -141,6 +146,11 @@ static bool tex_aux_room_on_input_stack(void) /* quite similar to save_stack che
 static bool tex_aux_room_on_in_stack(void) /* quite similar to save_stack checker so maybe share */
 {
     int top = lmt_input_state.in_stack_data.ptr;
+    if lmt_unlikely(top > lmt_input_state.in_stack_data.size) {
+        /*tex the requested ptr exceeds the maximum: the caller would write out of bounds */
+        tex_overflow_error("file", top);
+        return false;
+    }
     if (top > lmt_input_state.in_stack_data.top) {
         int previous_top = lmt_input_state.in_stack_data.top;
         lmt_input_state.in_stack_data.top = top;
@@ -173,6 +183,11 @@ static bool tex_aux_room_on_in_stack(void) /* quite similar to save_stack checke
 static bool tex_aux_room_on_parameter_stack(void) /* quite similar to save_stack checker so maybe share */
 {
     int top = lmt_input_state.parameter_stack_data.ptr;
+    if lmt_unlikely(top > lmt_input_state.parameter_stack_data.size) {
+        /*tex the requested ptr exceeds the maximum: the caller would write out of bounds */
+        tex_overflow_error("parameter", top);
+        return false;
+    }
     if (top > lmt_input_state.parameter_stack_data.top) {
         int previous_top = lmt_input_state.parameter_stack_data.top;
         lmt_input_state.parameter_stack_data.top = top;

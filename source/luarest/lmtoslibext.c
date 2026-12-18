@@ -87,10 +87,14 @@ static int oslib_sleep(lua_State *L)
 {
     lua_Number interval = luaL_checknumber(L, 1);
     lua_Number units = luaL_optnumber(L, 2, 1);
+    lua_Number seconds = interval / units;
+    if (seconds < 0) {
+        seconds = 0;
+    }
 # ifdef _WIN32
-    Sleep((DWORD) (1e3 * interval / units));
+    Sleep((DWORD) (1e3 * seconds));
 # else                           /* assumes posix or bsd */
-    usleep((unsigned) (1e6 * interval / units));
+    usleep((unsigned) (1e6 * seconds));
 # endif
     return 0;
 }
@@ -673,31 +677,6 @@ int luaextend_os(lua_State *L)
     for (const luaL_Reg *lib = oslib_function_list; lib->name; lib++) {
         lua_pushcfunction(L, lib->func);
         lua_setfield(L, -2, lib->name);
-    }
-    /*tex Environment variables: */
-    if (0) {
-        char **envpointer = environ; /*tex Provided by the standard library. */
-        if (envpointer) {
-            lua_pushstring(L, "env");
-            lua_newtable(L);
-            while (*envpointer) {
-                /* TODO: perhaps a memory leak here  */
-                char *envitem = lmt_memory_strdup(*envpointer);
-                char *envitem_orig = envitem;
-                char *envkey = envitem;
-                while (*envitem != '=') {
-                    envitem++;
-                }
-                *envitem = 0;
-                envitem++;
-                lua_pushstring(L, envkey);
-                lua_pushstring(L, envitem);
-                lua_rawset(L, -3);
-                envpointer++;
-                lmt_memory_free(envitem_orig);
-            }
-            lua_rawset(L, -3);
-        }
     }
     /*tex Done. */
     lua_pop(L, 1);

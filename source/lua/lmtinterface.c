@@ -381,7 +381,7 @@ void lmt_initialize_interface(void)
     set_math_indirect_value(indirect_math_register_mugluespec, registermugluespec);
     set_math_indirect_value(indirect_math_internal_integer,    internalinteger);
     set_math_indirect_value(indirect_math_internal_dimension,  internaldimension);
-    set_math_indirect_value(indirect_math_internal_dimension,  internalgluespec);
+    set_math_indirect_value(indirect_math_internal_gluespec,   internalgluespec);
     set_math_indirect_value(indirect_math_internal_mugluespec, internalmugluespec);
 
     lmt_interface.math_parameter_values = lmt_aux_allocate_value_info(last_math_parameter);

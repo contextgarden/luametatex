@@ -859,8 +859,19 @@ static int tex_aux_collect_cs_tokens(halfword *p, int *n, int *count)
                                      *count += 1;
                                  }
                             } else {
+                                /*tex
+                                    When converted to a string this token expands to the whole
+                                    constant token list (up to 4 buffer bytes per character), so
+                                    we count the actual list length to reserve enough room.
+                                */
+                                int len = 0;
+                                halfword q = token_link(cur_chr);
+                                while (q) {
+                                    q = token_link(q);
+                                    len += 1;
+                                }
                                 *p = tex_store_new_token(*p, token_val(deep_frozen_keep_constant_cmd, cur_chr));
-                                *n += 1;
+                                *n += len > 0 ? len : 1;
                                 *count += 1;
                             }
                         } else {
@@ -1579,6 +1590,9 @@ case dimension_match_token:
         } else {
             p = tex_store_new_token(null, token_val(dimension_reference_cmd, v));
         }
+        if lmt_unlikely(nofscanned >= max_match_count) {
+            tex_fatal_error("macro match stack overflow (bad format data?)");
+        }
         pstack[nofscanned] = p;
         ++nofscanned;
         matchpointer = token_link(matchpointer);
@@ -1598,6 +1612,9 @@ case integer_match_token:
             tex_store_new_token(p, token_val(ignore_cmd, node_token_lsb(v)));
         } else {
             p = tex_store_new_token(null, token_val(integer_reference_cmd, v));
+        }
+        if lmt_unlikely(nofscanned >= max_match_count) {
+            tex_fatal_error("macro match stack overflow (bad format data?)");
         }
         pstack[nofscanned] = p;
         ++nofscanned;
@@ -1896,6 +1913,9 @@ case integer_match_token:
                             pstack[nofscanned] = tex_aux_prune_list(pstack[nofscanned]);
                         }
                     }
+                    if lmt_unlikely(nofscanned >= max_match_count) {
+                        tex_fatal_error("macro match stack overflow (bad format data?)");
+                    }
                     ++nofscanned;
                     if lmt_unlikely(tracing) {
                         tex_begin_diagnostic();
@@ -1941,6 +1961,9 @@ case integer_match_token:
                          /* pstack[nofscanned] = null; */ /* zerood anyway */
                             break;
                         case mandate_keep_match_token:
+                            if lmt_unlikely(nofscanned >= max_match_count) {
+                                tex_fatal_error("macro match stack overflow (bad format data?)");
+                            }
                             p = tex_store_new_token(null, left_brace_token);
                             pstack[nofscanned] = p;
                             p = tex_store_new_token(p, right_brace_token);
@@ -1977,6 +2000,9 @@ case integer_match_token:
                             } else {
                                 goto NEXTMATCH;
                             }
+                    }
+                    if lmt_unlikely(nofscanned >= max_match_count) {
+                        tex_fatal_error("macro match stack overflow (bad format data?)");
                     }
                     nofscanned++;
                     if lmt_unlikely(tracing) {

@@ -1313,9 +1313,10 @@ typedef enum mp_given_internal {
     mp_join_tolerance_internal,
     mp_single_quote_mode_internal,
     mp_prune_options_internal,
+    mp_maxbytemappath_internal,      /*tex Max knots in a bytemap path: 4M, already large. */
 } mp_given_internal;
 
-# define max_given_internal mp_prune_options_internal
+# define max_given_internal mp_maxbytemappath_internal
 
 typedef struct mp_internal {
     mp_value  v;
@@ -2051,6 +2052,11 @@ typedef struct MP_instance {
 
 /* mp header stuff */
 
+extern void              mp_formatted_error            (MP mp, const char *hlp, const char *fmt, ...);
+extern void              mp_formatted_back_error       (MP mp, const char *hlp, const char *fmt, ...);
+extern void              mp_formatted_warn             (MP mp, const char *fmt, ...);
+extern void              mp_formatted_fatal_error      (MP mp, const char *fmt, ...);
+
 extern void              mp_print_e_str                (MP mp, const char *s);
 //     void              mp_print_e_chr                (MP mp, unsigned char k);
 extern void              mp_show_context               (MP mp);
@@ -2069,7 +2075,7 @@ extern void             *mp_fetch_symbol               (MP mp, char *s);
 extern int               mp_close_path_cycle           (MP mp, mp_knot p, mp_knot q);
 extern int               mp_close_path                 (MP mp, mp_knot q, mp_knot first);
 
-extern mp_knot           mp_create_knot                (MP mp);
+extern mp_knot           mp_new_knot                   (MP mp);
 
 extern mp_knot           mp_append_knot                (MP mp, mp_knot p, double x, double y);
 extern mp_knot           mp_append_knot_xy             (MP mp, mp_knot p, double x, double y, int type);
@@ -2144,20 +2150,20 @@ extern void              mplib_shipout_backend         (MP mp, void *h);
 extern bytemap_data     *mp_bytemap_get_by_index       (MP mp, int index);
 extern int               mp_bytemap_new_by_index       (MP mp, int index, int nx, int ny, int nz, unsigned char *data);
 
-extern void              mp_graphic_toss_object        (MP mp, mp_graphic_object_node p);
-extern void              mp_graphic_toss_objects       (MP mp, mp_edge_object_node p);
+extern void              mp_graphic_free_object        (MP mp, mp_graphic_object_node p);
+extern void              mp_graphic_free_objects       (MP mp, mp_edge_object_node p);
 
 /* memory management header stuff */
 
-extern void             *mp_memory_allocate            (size_t size);
-extern void             *mp_memory_clear_allocate      (size_t size);
-extern void             *mp_memory_reallocate          (void *p, size_t size);
-extern void             *mp_memory_clear_reallocate    (void *p, size_t oldsize, size_t newsize);
-extern void              mp_memory_free                (void *p);
+extern void              *mp_memory_allocate           (size_t size);
+extern void              *mp_memory_clear_allocate     (size_t size);
+extern void              *mp_memory_reallocate         (void *p, size_t size);
+extern void              *mp_memory_clear_reallocate   (void *p, size_t oldsize, size_t newsize);
+extern void               mp_memory_free               (void *p);
 
-extern int               mp_error_code                 (MP mp, int n);
+extern int                mp_error_code                (MP mp, int n);
 
-extern int               mp_n_of_primitives            (void);
-extern mp_primitive_data mp_get_primitive_data         (int i);
+extern int                mp_n_of_primitives           (void);
+extern mp_primitive_data  mp_get_primitive_data        (int i);
 
 # endif

@@ -587,7 +587,9 @@ static void tex_aux_append_insert(halfword current)
             } else {
                 height = page_goal - page_total - page_depth;
                 if (multiplier != scaling_factor) {
-                    height = tex_x_over_n(height, multiplier) * scaling_factor;
+                    /*tex 64-bit so a small multiplier cannot overflow the scaled result */
+                    long long h = ((long long) height * scaling_factor) / multiplier;
+                    height = h > max_dimension ? max_dimension : (scaled) h;
                 }
             }
             /*tex How reliable is using limit 0 here? */
@@ -1542,10 +1544,13 @@ static halfword tex_aux_assemble_output_box(void)
                     /*tex Should the present insertion be held over? */
                     int wait = 0;
                     halfword insert = node_next(page_insert_head);
-                    while (insert_index(insert) != insert_index(current)) {
+                    while (insert != page_insert_head && insert_index(insert) != insert_index(current)) {
                         insert = node_next(insert);
                     }
-                    if (split_best_insert(insert)) {
+                    if (insert == page_insert_head) {
+                        /*tex no matching insert record (e.g. after a callback): hold over */
+                        wait = 1;
+                    } else if (split_best_insert(insert)) {
                         halfword split = split_last_insert(insert);
                         tex_try_couple_nodes(split, insert_list(current));
                         if (split_best_insert(insert) == current) {

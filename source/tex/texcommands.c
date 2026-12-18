@@ -235,6 +235,9 @@ static void tex_aux_copy_deep_frozen_from_primitive(halfword code, const char *n
 {
     /* Is this okay? */
     halfword p = tex_primitive_lookup(tex_located_string(name));
+    if (p == null) {
+        return;
+    }
     /* As lookup needs a string! */
 // strnumber s = tex_maketexstring(name);
 // halfword p = tex_primitive_lookup(s); /* todo: no need for tex string */
@@ -1765,8 +1768,11 @@ void tex_initialize_commands(void)
         tex_aux_copy_deep_frozen_from_primitive(deep_frozen_cs_null_font_code, "nullfont");
         tex_aux_copy_deep_frozen_from_primitive(deep_frozen_cs_cr_code,        "cr");
 
-        lmt_token_state.par_loc   = tex_primitive_lookup(tex_located_string("par"));
-        lmt_token_state.par_token = cs_token_flag + lmt_token_state.par_loc;
+        halfword par_loc = tex_primitive_lookup(tex_located_string("par"));
+        if (par_loc) {
+            lmt_token_state.par_loc   = par_loc;
+            lmt_token_state.par_token = cs_token_flag + par_loc;
+        }
 
      /* lmt_token_state.line_par_loc   = tex_prim_lookup(tex_located_string("linepar")); */
      /* lmt_token_state.line_par_token = cs_token_flag + lmt_token_state.line_par_loc;   */

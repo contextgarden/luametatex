@@ -595,8 +595,7 @@ static int pdfelib_getfromdictionary(lua_State *L)
 
 static int pdfelib_getfromstream(lua_State *L)
 {
-    pdfe_stream *s = (pdfe_stream *) lua_touserdata(L, get_from_error);
- // pdfe_stream *s = check_isstream(L, 1);
+    pdfe_stream *s = pdfelib_aux_check_isstream(L, 1, get_from_error);
     if (s) {
         ppdict *d = s->stream->dict;
         if (lua_type(L, 2) == LUA_TSTRING) {
@@ -977,12 +976,19 @@ static int pdfelib_new(lua_State *L)
             tex_normal_warning("pdfe lib", "string or lightuserdata expected");
             return 0;
     }
-    streamsize = lmt_optsizet(L, 2, streamsize);
+    {
+        size_t reallen = streamsize; /* for a string this is the actual length */
+        streamsize = lmt_optsizet(L, 2, streamsize);
+        if (lua_type(L, 1) == LUA_TSTRING && streamsize > reallen) {
+            /*tex Don't read past the actual string. */
+            streamsize = reallen;
+        }
+    }
     if (streamsize > 0) {
-        char *memstream = lmt_generic_malloc((unsigned) (streamsize + 1)); /* we have no hook into pdfe free */
+        char *memstream = lmt_generic_malloc(streamsize + 1); /* we have no hook into pdfe free */
         if (memstream) {
             ppdoc *d = NULL;
-            memcpy(memstream, docstream, (streamsize + 1));
+            memcpy(memstream, docstream, streamsize);
             memstream[streamsize] = '\0';
             d = ppdoc_mem(memstream, streamsize);
             if (d) {
@@ -1647,8 +1653,7 @@ static int pdfelib_pushvalue(lua_State *L, ppobj *object)
         case PPSTREAM:
             return pdfelib_aux_pushstream(L, object->stream);
         case PPREF:
-            pdfelib_aux_pushreference(L, object->ref);
-            break;
+            return pdfelib_aux_pushreference(L, object->ref);
         /*tex We get a funny message in clang about covering all cases. */
         /*
         default:

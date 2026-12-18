@@ -43,6 +43,9 @@ static int qrcodegenlib_generate(lua_State *L)
             int           length  = (newline ? size + 1 : size) * size;
         	char         *bytemap = lmt_memory_malloc(length);
             char         *p       = bytemap;
+            if (! bytemap) {
+                return luaL_error(L, "not enough memory");
+            }
 	        for (int y = 0; y < size; y++) {
 		        for (int x = 0; x < size; x++) {
 			        *p++ = qrcodegen_getModule(qrcode, x, y) ? yes : nop;

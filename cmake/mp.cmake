@@ -1,5 +1,22 @@
+# The MetaPost library: the themed units in source/mp/ (shared header
+# mpinternal.h; the original monolithic documentation is kept in the
+# comment-only mpdoc.c, which is not compiled). The string and number
+# plugins (mpstrings.c, mpmath*.c) live in source/mp/ as well.
 set(mp_sources
-    source/mp/mp.c
+    source/mp/mpprint.c
+    source/mp/mpnodes.c
+    source/mp/mppath.c
+    source/mp/mpsolve.c
+    source/mp/mparithmetic.c
+    source/mp/mpinput.c
+    source/mp/mpexpressions.c
+    source/mp/mpstatements.c
+    source/mp/mpshipout.c
+    source/mp/mpbytemap.c
+    source/mp/mpexport.c
+)
+list(APPEND mp_sources
+
     source/mp/mpstrings.c
     source/mp/mpmathscaled.c
     source/mp/mpmathdouble.c

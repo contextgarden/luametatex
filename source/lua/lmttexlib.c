@@ -1282,7 +1282,7 @@ static inline int texlib_aux_valid_register_index(lua_State *L, int slot, int cm
         case LUA_TSTRING:
             {
                 size_t len;
-                const char *str = lua_tolstring(L, 1, &len);
+                const char *str = lua_tolstring(L, slot, &len);
                 int cs = tex_string_locate_only(str, len);
                 if (eq_type(cs) == cmd) {
                     return eq_value(cs) - base;

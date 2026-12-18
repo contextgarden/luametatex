@@ -1,3 +1,7 @@
+/*
+    See license.txt in the root of this project.
+*/
+
 /*tex
 
     This is just an exercise to see what is involved in using an interval number system. We use a
@@ -1085,7 +1089,7 @@ static long mp_interval_aux_ran_arr_cycle(MP mp)
     if (mp->random_data.ptr == &mp->random_data.dummy) {
         mp_interval_aux_ran_start(mp, 314159L);
     }
-    mp_interval_aux_ran_array(mp, mp->random_data.buf, QUALITY);
+    mp_interval_aux_ran_array(mp, mp->random_data.buf, mp_random_QUALITY);
     mp->random_data.buf[mp_random_KK] = -1;
     mp->random_data.ptr = mp->random_data.buf + 1;
     return mp->random_data.buf[0];
@@ -1116,7 +1120,7 @@ static void mp_interval_init_randoms(MP mp, int seed)
     mp_new_randoms(mp);
     mp_new_randoms(mp);
     mp_new_randoms(mp);
-    mp_interval_aux_ran_start((unsigned long) seed);
+    mp_interval_aux_ran_start(mp, (long) seed);
 }
 
 static inline void mp_interval_modulo(mp_number *a, const mp_number *b)

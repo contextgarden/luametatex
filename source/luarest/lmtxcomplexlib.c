@@ -84,7 +84,12 @@
                         }
                         lua_pop(L, 2);
                     }
-                    return c ? *c : (Complex) 0;
+                    if (c) {
+                        return *c;
+                    } else {
+                        tex_formatted_error("complex lib", "lua <complex> expected, not an object with type %s", luaL_typename(L, i));
+                        return (Complex) 0;
+                    }
                 }
             case LUA_TNUMBER:
             case LUA_TSTRING:
@@ -168,9 +173,7 @@ static inline int xcomplexlib_push(lua_State *L, Complex z)
             Complex b  = xcomplexlib_get(L, 2);
             double  br = creal(b);
             double  bi = cimag(b);
-            if (br == 0.0 && bi == 0.0) {
-                return 0;
-            } else {
+            {
                 double ar    = creal(a);
                 double ai    = cimag(a);
                 double denom = br * br + bi * bi;

@@ -347,8 +347,9 @@ int tex_get_del_code_number(int n)
 {
     delcodeval d = tex_get_del_code(n);
     if (tex_has_del_code(d)) {
-        return ((d.small.family_value * 256  + d.small.character_value) * 4096 +
-                (d.large.family_value * 256) + d.large.character_value);
+        /*tex compute unsigned so large character values cannot overflow a signed int */
+        return (int) (((unsigned int) d.small.family_value * 256u  + (unsigned int) d.small.character_value) * 4096u
+                    + ((unsigned int) d.large.family_value * 256u) + (unsigned int) d.large.character_value);
     } else {
         return -1;
     }

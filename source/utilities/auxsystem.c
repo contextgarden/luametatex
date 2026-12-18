@@ -128,12 +128,8 @@ void aux_set_start_time(int s) {
 
     void aux_set_interrupt_handler(void)
     {
-        /* RETSIGTYPE (*old_handler) (int); */
-        void (*old_handler) (int);
-        old_handler = signal(SIGINT, catch_interrupt);
-        if (old_handler != SIG_DFL) {
-            signal(SIGINT, old_handler);
-        }
+        /*tex The engine always wins: we don't restore a pre-existing handler. */
+        signal(SIGINT, catch_interrupt);
     }
 
 # endif
@@ -141,30 +137,22 @@ void aux_set_start_time(int s) {
 void aux_get_date_and_time(int *minutes, int *day, int *month, int *year, int *utc)
 {
     time_t myclock = aux_get_start_time();
-    struct tm *tmptr ;
+    struct tm *tmptr;
     if (*utc) {
         tmptr = gmtime(&myclock);
     } else {
         tmptr = localtime(&myclock);
     }
-    *minutes = tmptr->tm_hour * 60 + tmptr->tm_min;
-    *day = tmptr->tm_mday;
-    *month = tmptr->tm_mon + 1;
-    *year = tmptr->tm_year + 1900;
- /* set_interrupt_handler(); */
-}
-
-# if 0
-
-    # include <execinfo.h>  // For backtrace
-
-    void print_stack_trace()
-    {
-        void *array;
-        size_t size;
-        size = backtrace(array, 100);
-        fprintf(stderr, "stack trace:\n");
-        backtrace_symbols_fd(array, size, STDERR_FILENO);
+    if (tmptr) {
+        *minutes = tmptr->tm_hour * 60 + tmptr->tm_min;
+        *day     = tmptr->tm_mday;
+        *month   = tmptr->tm_mon + 1;
+        *year    = tmptr->tm_year + 1900;
+    } else {
+        /*tex gmtime/localtime can fail on an out-of-range time: report zeros. */
+        *minutes = 0;
+        *day     = 0;
+        *month   = 0;
+        *year    = 0;
     }
-
-# endif
+}

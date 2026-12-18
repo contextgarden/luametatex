@@ -621,6 +621,10 @@ static inline interval interval_pow_int(interval base, int exp)
     // Handle negative integer powers: x^(-n) = 1 / (x^n)
     if (exp < 0) {
         interval one = {1.0, 1.0};
+        if (exp == INT_MIN) {
+            /* -exp would overflow: split off one factor */
+            return div_ii(one, mul_ii(interval_pow_int(base, INT_MAX), base));
+        }
         return div_ii(one, interval_pow_int(base, -exp));
     }
     // Exact handling for even integer powers on signed intervals
@@ -652,7 +656,7 @@ static int xintervallib_pow(lua_State *L)
     interval i = xintervallib_get(L, 1);
     interval e = xintervallib_get(L, 2);
     // Optimization: If exponent is a point interval representing an integer
-    if (e.INF == e.SUP && floor(e.INF) == e.INF) {
+    if (e.INF == e.SUP && floor(e.INF) == e.INF && e.INF >= (double) INT_MIN && e.INF <= (double) INT_MAX) {
         int exp_int = (int)e.INF;
         return xintervallib_push(L, interval_pow_int(i, exp_int));
     }

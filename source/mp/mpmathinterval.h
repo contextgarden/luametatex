@@ -1,9 +1,9 @@
-/* 
-    This file is just a compatibility placeholder.
+/*
+    See license.txt in the root of this project.
 */
 
 # ifndef MPMATHINTERVAL_H
-# define MPMATHINTERVAL_H 1
+# define MPMATHINTERVAL_H
 
 # include "mp.h"
 

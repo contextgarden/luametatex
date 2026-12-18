@@ -40,5 +40,10 @@ we no longer distribute the W sources and we moved the files one level up. The l
 that we used for conversion has been removed. It serv4ed us well for five years and is still
 in the history. We keep the comments above. 
 
+Mid December 2026 I finally decided to split the large mp.c into units. This had become 
+possible because by then the code had been reshuffled, cleaned up, and bettered. The split 
+was assisted by Mistral Large 4 plus some manual work. In the process the test suite and 
+manuals were ran between steps in order to ensure we didn't mess up. 
+
 Hans Hagen 
-2018-2024+
+2018-2026+

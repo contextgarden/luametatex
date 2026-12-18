@@ -127,10 +127,10 @@ int tex_valid_insert_id(halfword n)
                 return 0;
             } else if (n <= lmt_insert_state.insert_data.ptr) {
                 return 1;
-            } else if (n < lmt_insert_state.insert_data.top) {
+            } else if (n <= lmt_insert_state.insert_data.top) {
                 lmt_insert_state.insert_data.ptr = n;
                 return 1;
-            } else if (n < lmt_insert_state.insert_data.maximum && lmt_insert_state.insert_data.top < lmt_insert_state.insert_data.maximum) {
+            } else if (n <= max_insert_size && lmt_insert_state.insert_data.top < lmt_insert_state.insert_data.maximum) {
                 insert_record *tmp;
                 int top = n + lmt_insert_state.insert_data.step;
                 if (top > lmt_insert_state.insert_data.maximum) {
@@ -593,6 +593,11 @@ void tex_undump_insert_data(undumpstream f) {
     undump_int(f, lmt_insert_state.mode);
     undump_int(f, lmt_insert_state.insert_data.ptr);
     undump_int(f, lmt_insert_state.insert_data.top);
+    if (lmt_insert_state.insert_data.ptr < 0
+        || lmt_insert_state.insert_data.top < lmt_insert_state.insert_data.ptr
+        || lmt_insert_state.insert_data.ptr > max_insert_size) {
+        tex_fatal_undump_error("inserts");
+    }
     size = lmt_insert_state.insert_data.top;
     if (size < max_insert_size) {
         size = max_insert_size;

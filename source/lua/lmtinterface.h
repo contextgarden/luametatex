@@ -91,6 +91,7 @@ typedef enum security_targets {
     security_launchable  = 0x06,
     security_client      = 0x07,
     security_environment = 0x08,
+    security_last        = security_environment,
 } security_targets;
 
 typedef enum security_states {
@@ -99,7 +100,7 @@ typedef enum security_states {
     security_state_frozen,
 } security_states;
 
-# define n_of_security_targets 8
+# define n_of_security_targets (security_last + 1)
 
 typedef struct lua_state_info {
     /* ultra-hot fields (accessed constantly in loops/callbacks) */

@@ -2176,8 +2176,8 @@ halfword tex_hpack(halfword p, scaled target, int method, singleword pack_direct
                             break;
                         default:
                             width += glue_amount(p);
-                            lmt_packaging_state.total_stretch[glue_stretch_order(p)] += glue_stretch(p);
-                            lmt_packaging_state.total_shrink[glue_shrink_order(p)] += glue_shrink(p);
+                            lmt_packaging_state.total_stretch[tex_checked_glue_order(glue_stretch_order(p))] += glue_stretch(p);
+                            lmt_packaging_state.total_shrink[tex_checked_glue_order(glue_shrink_order(p))] += glue_shrink(p);
                     }
                     if (is_leader(p)) {
                         halfword gl = glue_leader_ptr(p);
@@ -2250,9 +2250,11 @@ halfword tex_hpack(halfword p, scaled target, int method, singleword pack_direct
                     }
                 }
                 if (disc_no_break_head(p)) {
-                    pack_interrupt[disc_level] = node_next(p);
-                    ++disc_level;
-                    p = disc_no_break(p);
+                    if lmt_likely(disc_level < 8) {
+                        pack_interrupt[disc_level] = node_next(p);
+                        ++disc_level;
+                        p = disc_no_break(p);
+                    }
                 }
                 break;
             case math_node:
@@ -3232,8 +3234,8 @@ halfword tex_vpack(halfword p, scaled targetheight, int m, scaled targetdepth, s
                 /*tex Incorporate glue into the vertical totals. */
                 height += depth + glue_amount(p);
                 depth = 0;
-                lmt_packaging_state.total_stretch[glue_stretch_order(p)] += glue_stretch(p);
-                lmt_packaging_state.total_shrink[glue_shrink_order(p)] += glue_shrink(p);
+                lmt_packaging_state.total_stretch[tex_checked_glue_order(glue_stretch_order(p))] += glue_stretch(p);
+                lmt_packaging_state.total_shrink[tex_checked_glue_order(glue_shrink_order(p))] += glue_shrink(p);
                 if (is_leader(p)) {
                     halfword gl = glue_leader_ptr(p);
                     scaled wd = 0;
@@ -4496,7 +4498,7 @@ halfword tex_vert_break(halfword current, scaled height, scaled depth, int callb
                 previous_depth = 0;
                 goto KEEP_GOING; /* We assume a positive depth. */
             case glue_node:
-                active_height[total_stretch_amount + glue_stretch_order(current)] += glue_stretch(current);
+                active_height[total_stretch_amount + tex_checked_glue_order(glue_stretch_order(current))] += glue_stretch(current);
                 active_height[total_shrink_amount] += glue_shrink(current);
                 if lmt_unlikely(glue_shrink_order(current) != normal_glue_order  && glue_shrink(current)) {
                     /*tex 

@@ -164,14 +164,23 @@ void tex_initialize_tokens(void)
 
 static halfword tex_aux_compact_token_list(halfword p, memoryword *tokens, memoryword *target, halfword *mapper, int *nc)
 {
-    if (p && mapper[p] < 0) {
+    int allocated = lmt_token_memory_state.tokens_data.allocated;
+    if (p && p < allocated && mapper[p] < 0) {
         halfword t = p;
         halfword q = ++(*nc);
+        if lmt_unlikely(q >= allocated) {
+            tex_formatted_error("tokens", "token list compaction overflow");
+            return null;
+        }
         mapper[p] = q;
         while (1) {
             target[q].half1 = tokens[t].half1;
             t = tokens[t].half0;
             if (t) {
+                if lmt_unlikely(t >= allocated || *nc + 1 >= allocated) {
+                    tex_formatted_error("tokens", "token list compaction overflow");
+                    return null;
+                }
                 target[q].half0 = ++(*nc);
                 q = target[q].half0;
             } else {
@@ -211,7 +220,7 @@ void tex_compact_tokens(void)
                     {
                         halfword v = eq_value(cs); /* ref count token*/
                         if (v) {
-                            if (mapper[v] < 0) {
+                            if (v < lmt_token_memory_state.tokens_data.allocated && mapper[v] < 0) {
                                 tex_aux_compact_token_list(v, tokens, target, mapper, &nc);
                             }
                             eq_value(cs) = mapper[v];
@@ -3692,10 +3701,10 @@ static inline void tex_aux_make_room_in_buffer(int a)
         char *tmp = aux_reallocate_array(lmt_token_state.buffer, sizeof(unsigned char), lmt_token_state.bufmax + default_buffer_step, 1);
         if (tmp) {
             lmt_token_state.bufmax += default_buffer_step;
+            lmt_token_state.buffer = tmp;
         } else {
-            // error
+            tex_overflow_error("token buffer", lmt_token_state.bufmax + default_buffer_step);
         }
-        lmt_token_state.buffer = tmp;
     }
 }
 
@@ -3773,11 +3782,14 @@ char *tex_tokenlist_to_tstring(int pp, int inhibit_par, int *siz, int skippreamb
                 /* Let's start fresh and small. */
                 aux_deallocate_array(lmt_token_state.buffer);
                 lmt_token_state.buffer = aux_allocate_clear_array(sizeof(unsigned char), default_buffer_size, 1);
-                lmt_token_state.bufmax = default_buffer_size;
+                lmt_token_state.bufmax = lmt_token_state.buffer ? default_buffer_size : 0;
             } else if (! lmt_token_state.buffer) {
                 /* Let's start. */
                 lmt_token_state.buffer = aux_allocate_clear_array(sizeof(unsigned char), default_buffer_size, 1);
-                lmt_token_state.bufmax = default_buffer_size;
+                lmt_token_state.bufmax = lmt_token_state.buffer ? default_buffer_size : 0;
+            }
+            if (! lmt_token_state.buffer) {
+                tex_overflow_error("token buffer", default_buffer_size);
             }
             lmt_token_state.bufloc = 0;
             if (skippreamble == 1) {
@@ -4244,6 +4256,10 @@ void tex_dump_token_mem(dumpstream f)
     halfword p = lmt_token_memory_state.available;
     halfword u = lmt_token_memory_state.tokens_data.top + 1;
     while (p) {
+        if lmt_unlikely(u == 0) {
+            tex_formatted_error("tokens", "inconsistent available list, not dumping");
+            return;
+        }
         --u;
         p = token_link(p);
     }
@@ -4263,6 +4279,15 @@ void tex_undump_token_mem(undumpstream f)
     undump_int(f, lmt_token_memory_state.tokens_data.top);
     undump_int(f, lmt_token_memory_state.tokens_data.ptr);
     undump_int(f, lmt_token_memory_state.available);
+    if lmt_unlikely(lmt_token_memory_state.tokens_data.top < 0
+        || lmt_token_memory_state.tokens_data.allocated < lmt_token_memory_state.tokens_data.top
+        || lmt_token_memory_state.tokens_data.allocated > lmt_token_memory_state.tokens_data.size
+        || lmt_token_memory_state.tokens_data.ptr < 0
+        || lmt_token_memory_state.tokens_data.ptr > lmt_token_memory_state.tokens_data.top + 1 /*tex the dump sets ptr to top+1 minus the available list length */
+        || lmt_token_memory_state.available > lmt_token_memory_state.tokens_data.top
+        || lmt_token_state.null_list > lmt_token_memory_state.tokens_data.top) {
+        tex_fatal_undump_error("token memory");
+    }
     tex_initialize_token_mem(); /* maybe only ptr upto top */
     undump_things(f, lmt_token_memory_state.tokens[0], lmt_token_memory_state.tokens_data.top + 1);
 }

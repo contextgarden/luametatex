@@ -284,7 +284,7 @@ case "$PLATFORM_REQUEST" in
         PLATFORM="linux-musl"
         SUFFIX=""
         BUILD_DIR="$ROOT_DIR/build/musl"
-        CMAKE_PLATFORM_ARGS="-DCMAKE_C_COMPILER=musl-gcc"
+        CMAKE_PLATFORM_ARGS="-DCMAKE_C_COMPILER=musl-gcc -DCMAKE_C_COMPILER_AR=$(command -v gcc-ar || echo /usr/bin/gcc-ar) -DCMAKE_C_COMPILER_RANLIB=$(command -v gcc-ranlib || echo /usr/bin/gcc-ranlib) -DCMAKE_SKIP_RPATH=ON"
         ;;
     native)
         PLATFORM="native"

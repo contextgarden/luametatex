@@ -65,11 +65,15 @@ keyword_node *tex_matcher_trie_allocate(keyword_matcher *matcher)
         if (new_cap > MATCHER_MAX_INDEX) {
             new_cap = MATCHER_MAX_INDEX;
         }
-        matcher->nodes = lmt_memory_realloc_aligned(
+        keyword_node *tmp = lmt_memory_realloc_aligned(
             matcher->nodes,
             new_cap * sizeof(keyword_node),
             LMT_MEMORY_ALIGNMENT
         );
+        if (! tmp) {
+            return NULL;
+        }
+        matcher->nodes = tmp;
         matcher->nodes_cap = (uint16_t) new_cap;
     }
     uint16_t      idx = matcher->nodes_used++;
@@ -291,6 +295,10 @@ static inline halfword *tex_matcher_ensure_capacity(halfword *arr, halfword *sta
     if (n >= *capacity) {
         int new_capacity = *capacity * 2;
         halfword *new_arr = lmt_memory_malloc(new_capacity * sizeof(halfword));
+        if (! new_arr) {
+            tex_overflow_error("matcher", new_capacity);
+            return arr; /* not reached when the error is fatal */
+        }
         for (int i = 0; i < n; i++) {
             new_arr[i] = arr[i];
         }

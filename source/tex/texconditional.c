@@ -193,7 +193,10 @@ static int tex_aux_pass_text_x(int tracing_ifs, int tracing_commands)
                             return unless;
                         }
                     } else {
-                        --level;
+                        /*tex A nested |\orelse| or |\orunless| is skippable text, so we skip
+                            the following token without touching |level| (as in |tex_aux_pass_text|). */
+                     // --level;
+                        tex_get_next_non_spacer();
                     }
                     break;
                 default:

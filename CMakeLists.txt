@@ -165,6 +165,9 @@ endif()
 if (CMAKE_C_COMPILER MATCHES "musl-gcc")
     add_compile_options(-std=gnu11 -Wno-cpp)
     add_compile_definitions(_GNU_SOURCE)
+    # Link statically: a dynamic musl binary would need /lib/ld-musl-x86_64.so.1
+    # on the target system, which defeats the purpose of a portable musl build.
+    add_link_options(-static)
 endif()
 
 if (LMT_DEBUG)
@@ -513,8 +516,9 @@ if (CMAKE_HOST_SOLARIS)
 elseif (MSVC)
     set(luametatex_use_mimalloc 1)
 elseif (CMAKE_C_COMPILER MATCHES "musl-gcc")
-    # Disable mimalloc for musl static builds to prevent allocator symbol collisions
-  # unset(luametatex_use_mimalloc)
+    # Enable mimalloc also for static musl builds: it links cleanly (mimalloc's
+    # malloc overrides musl's) and closes the performance gap to glibc builds.
+    set(luametatex_use_mimalloc 1)
 elseif (APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$" AND NOT ("x86_64" IN_LIST CMAKE_OSX_ARCHITECTURES))
     # Keith, 18 Nov 2026: tested on osx arm64 (format made, book set, identical print);
     # not for intel or universal builds
@@ -544,6 +548,7 @@ endif()
 include(cmake/utilities.cmake)
 include(cmake/tex.cmake)
 include(cmake/lua.cmake)
+option(LMT_MP_SPLIT "Build the MetaPost library from the split source/mp/mp* files instead of source/mp/" ON)
 include(cmake/mp.cmake)
 
 include(cmake/luarest.cmake)

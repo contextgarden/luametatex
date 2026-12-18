@@ -263,8 +263,7 @@ static int sparselib_concat(lua_State *L)
                 max = min;
             }
             siz = (size_t) max - (size_t) min + 1;
-            luaL_buffinitsize(L, &buffer, siz);
-            switch (how) { 
+            switch (how) {
                 case concat_as_lsb:
                 case concat_as_msb:
                     {

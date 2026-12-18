@@ -94,6 +94,8 @@ static int aeslib_random(lua_State *L) {
     int n = lmt_optinteger(L, 1, 16);
     if (n > 32) {
         n = 32;
+    } else if (n < 0) {
+        n = 0;
     }
     random_bytes(iv, n);
     lua_pushlstring(L, (const char *) iv, n);

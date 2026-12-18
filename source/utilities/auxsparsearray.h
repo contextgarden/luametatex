@@ -7,7 +7,7 @@
 
 /*tex
 
-    This file originally was called |managed-sa| but becauss it kind of a library and also used in
+    This file originally was called |managed-sa| but because it kind of a library and also used in
     \LUATEX\ it's better to use a different name. In this variant dumping is more sparse (resulting
     in somewhat smaller format files). This might be backported but only after testing it here for a
     long time. Of course the principles are the same, it's just extended.
@@ -65,7 +65,7 @@
 # endif
 
 /*tex
-    The compiler will likely optimize this anyway btu a ot of abstraction doesn't
+    The compiler will likely optimize this anyway but a lot of abstraction doesn't
     hurt.
 */
 
@@ -94,10 +94,11 @@
 
     The code here is somewhat messy because we generalized it a bit. Maybe I'll redo it some day,
     for instance with pointers to arrays. Also, names can be better (indicating the data type that
-    is involved). I played with 64 bit structs but there is no gain and currently we dont'need them
+    is involved). I played with 64 bit structs but there is no gain and currently we don't need them
     anyway. What I might do is plug in a restore message so that we can get rid of the kind of
     copies in the math stack unsave code. The current 32 bit approach also is better for the format
     file which is quite a bit smaller then.
+
 
  */
 
@@ -183,7 +184,7 @@ static inline unsigned int get_nibble(unsigned int original, int position)
     return (original >> shift) & 0xF;
 }
 
-/*tex Maybe at soem point we can do this, but then we need to cast in the \LUA\ interface: */
+/*tex Maybe at some point we can do this, but then we need to cast in the \LUA\ interface: */
 
 // static inline unsigned int set_nibble(unsigned int original, unsigned int position, unsigned int nibble)
 // {
@@ -302,6 +303,7 @@ extern void *sa_malloc_array  (int recordsize, int size);
 extern void *sa_realloc_array (void *p, int recordsize, int size, int step);
 extern void *sa_calloc_array  (int recordsize, int size);
 extern void *sa_free_array    (void *p);
+extern void *sa_free_array_sized (void *p, int recordsize, int size);
 extern void  sa_wipe_array    (void *head, int recordsize, int size);
 
 # endif

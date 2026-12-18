@@ -287,7 +287,7 @@ static int timerlib_current(lua_State *L)
         if (t->timing) {
             total += (get_ticks() - t->start);
         }
-        lua_pushnumber(L, ticks_to_seconds(total - t->offset));
+        lua_pushnumber(L, ticks_to_seconds(total > t->offset ? total - t->offset : 0));
     } else {
         lua_pushnil(L);
     }
@@ -298,7 +298,7 @@ static int timerlib_elapsed(lua_State *L)
 {
     timer *t = timerlib_aux_valid(L, 1);
     if (t) {
-        lua_pushnumber(L, ticks_to_seconds(t->total - t->offset));
+        lua_pushnumber(L, ticks_to_seconds(t->total > t->offset ? t->total - t->offset : 0));
     } else {
         lua_pushnil(L);
     }
@@ -309,7 +309,7 @@ static int timerlib_elapsed_ms(lua_State *L)
 {
     timer *t = timerlib_aux_valid(L, 1);
     if (t) {
-        lua_pushnumber(L, ticks_to_milli_seconds(t->total - t->offset));
+        lua_pushnumber(L, ticks_to_milli_seconds(t->total > t->offset ? t->total - t->offset : 0));
     } else {
         lua_pushnil(L);
     }
@@ -320,7 +320,7 @@ static int timerlib_elapsed_us(lua_State *L)
 {
     timer *t = timerlib_aux_valid(L, 1);
     if (t) {
-        lua_pushnumber(L, ticks_to_micro_seconds(t->total - t->offset));
+        lua_pushnumber(L, ticks_to_micro_seconds(t->total > t->offset ? t->total - t->offset : 0));
     } else {
         lua_pushnil(L);
     }
@@ -417,7 +417,8 @@ static int timerlib_tostring(lua_State *L)
 
 static int timerlib_sleepms(lua_State *L)
 {
-    timerlib_aux_sleep((uint32_t) lua_tointeger(L, 1));
+    lua_Integer ms = lua_tointeger(L, 1);
+    timerlib_aux_sleep(ms < 0 ? 0 : (uint32_t) ms);
     return 0;
 }
 

@@ -400,9 +400,9 @@ static inline halfword tex_get_demerits(const balance_properties *properties, ha
 static inline halfword tex_normalized_loose_badness(halfword b, halfword fitnessclasses)
 {
     halfword med = tex_get_specification_decent(fitnessclasses);
-    for (halfword c = med - 1; c >= 1; c--) {
-        if (b <= tex_get_specification_fitness_class(fitnessclasses, c)) {
-            return c;
+    for (int c = (int) med - 1; c >= 1; c--) { /*tex signed: med == 0 must not wrap */
+        if (b <= tex_get_specification_fitness_class(fitnessclasses, (halfword) c)) {
+            return (halfword) c;
         }
     }
     return 0;
@@ -735,14 +735,18 @@ static scaled tex_aux_try_balance(
                } else {
                     lmt_balance_state.minimum_demerits += properties->max_adj_demerits;
                 }
-                for (halfword fit_class = default_fitness; fit_class <= tex_max_fitness(properties->fitness_classes); fit_class++) {
+                halfword max_fitness = tex_max_fitness(properties->fitness_classes);
+                if lmt_unlikely(max_fitness >= max_n_of_fitness_values) {
+                    max_fitness = max_n_of_fitness_values - 1; /*tex the spec node is not always revalidated */
+                }
+                for (halfword fit_class = default_fitness; fit_class <= max_fitness; fit_class++) {
                     if (lmt_balance_state.minimal_demerits[fit_class] <= lmt_balance_state.minimum_demerits) {
                         halfword passive    = tex_new_node(passive_node, (quarterword) fit_class);
                         halfword active     = tex_new_node((quarterword) break_type, (quarterword) fit_class);
                         halfword prev_break = best_place[fit_class];
                         /*tex Initialize the passive node: */
-                        active_n_of_fitness_classes(active)   = tex_max_fitness(properties->fitness_classes);
-                        passive_n_of_fitness_classes(passive) = tex_max_fitness(properties->fitness_classes);
+                        active_n_of_fitness_classes(active)   = max_fitness;
+                        passive_n_of_fitness_classes(passive) = max_fitness;
                         passive_cur_break(passive)  = cur_p;
                         passive_serial(passive)     = ++lmt_balance_state.serial_number;
                         passive_ref_count(passive)  = 1;
