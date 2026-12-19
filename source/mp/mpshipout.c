@@ -156,15 +156,6 @@ unsigned char mp_valid_byte(int value) /* todo */
     }
 }
 
-// integer approximation (299*256/1000 ≈ 77, 587*256/1000 ≈ 150, 114*256/1000 ≈ 29)
-
-inline int mp_aux_weighted(int r, int g, int b) /* todo */
-{
- // return round(0.299 * r + 0.587 * g + 0.114 * b);
-    return (77 * r + 150 * g + 29 * b + 128) >> 8;
-}
-
-
 static inline void mp_aux_bytemap_set_byte(MP mp, bytemap_data *bytemap, mp_number *target, int value)
 {
     if (bytemap->options & bytemap_option_posit) {

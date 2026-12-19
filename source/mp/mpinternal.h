@@ -726,7 +726,6 @@ if (mp_post_script(p)) { \
 
 /*tex Declarations, most can go but we will split in modules anyway so ... */
 
-
 char               *mp_run_script                  (MP mp, const char *str, size_t len, int n);
 void                mp_run_internal                (MP mp, int action, int n, int type, const char *iname);
 void                mp_run_logger                  (MP mp, int target, const char *s, size_t l);
@@ -915,91 +914,14 @@ void                mp_bytemap_set_options         (MP mp);
 void                mp_bytemap_clip                (MP mp);
 void                mp_bytemap_value               (MP mp, mp_node p, int c);
 int                 mp_bytemap_valid_data          (MP mp, int index);
-int                 mp_aux_weighted                (int r, int g, int b);
-/* void             mp_clear_color                 (MP mp, void *n); */
 
 void                mp_close_files                 (MP mp);
 void                mp_close_files_and_terminate   (MP mp);
 void                mp_final_cleanup               (MP mp);
 
-
 /* todo: as in tex, use %h for last help */
 
 /*tex All macros from the former mp.c (identical redefinitions in the mp* files are benign). */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 # define mp_get_sym_info(A)   mp_get_indep_value(A)
 # define mp_set_sym_info(A,B) mp_set_indep_value(A, (B))
@@ -1035,7 +957,6 @@ void                mp_final_cleanup               (MP mp);
 if (what->type == mp_known_type) { \
     *target = mp_number_to_double(mp_get_value_number(what)); \
 }
-
 
 /*tex Unit declarations. */
 
