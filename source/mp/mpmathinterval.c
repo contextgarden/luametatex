@@ -14,6 +14,6 @@ extern void tex_normal_warning (const char *t, const char *p);
 math_data *mp_initialize_interval_math(MP mp)
 {
     (void) (mp);
-    tex_normal_warning("mplib", "interval mode is not available.");
+    tex_normal_warning("lua:mp", "interval mode is not available");
     return NULL;
 }

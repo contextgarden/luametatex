@@ -87,17 +87,17 @@ static int pnglib_applyfilter(lua_State *L)
     int ysize     = lmt_tointeger(L, 3);
     int slice     = lmt_tointeger(L, 4);
     if (outside_limits(xsize, ysize, slice)) {
-        tex_formatted_warning("png filter", "overflow: %i x %i x %i", xsize, ysize, slice);
+        tex_formatted_warning("lua:png", "filter: overflow: %i x %i x %i", xsize, ysize, slice);
         return 0;
     }
     int len = xsize * slice + 1; /* filter byte */
     if (ysize * len != (int) size) {
-        tex_formatted_warning("png filter", "sizes don't match: %i expected, %i provided", ysize *len, size);
+        tex_formatted_warning("lua:png", "filter: sizes don't match: %i expected, %i provided", ysize *len, size);
         return 0;
     }
     unsigned char *t = pnglib_memory_malloc(size);
     if (! t) {
-        tex_normal_warning("png filter", "not enough memory");
+        tex_normal_warning("lua:png", "filter: not enough memory");
         return 0;
     }
     {
@@ -191,13 +191,13 @@ static int pnglib_splitmask(lua_State *L)
     int bytes      = lmt_tointeger(L, 5); /* 1 or 2 */
     int slice      = (bpp + 1) * bytes;
     if (outside_limits(xsize, ysize, slice)) {
-        tex_formatted_warning("png split", "overflow: %i x %i x %i", xsize, ysize, slice);
+        tex_formatted_warning("lua:png", "split: overflow: %i x %i x %i", xsize, ysize, slice);
         return 0;
     }
     int len = xsize * slice;
     /* we assume that the filter byte is gone */
     if (ysize * len != (int) size) {
-        tex_formatted_warning("png split", "sizes don't match: %i expected, %i provided", ysize * len, size);
+        tex_formatted_warning("lua:png", "split: sizes don't match: %i expected, %i provided", ysize * len, size);
         return 0;
     }
     int blen  = bpp * bytes;
@@ -207,7 +207,7 @@ static int pnglib_splitmask(lua_State *L)
     char *b   = pnglib_memory_malloc(bsize);
     char *m   = pnglib_memory_malloc(msize);
     if (! (b && m)) {
-        tex_normal_warning("png split", "not enough memory");
+        tex_normal_warning("lua:png", "split: not enough memory");
         return 0;
     }
     int nt = 0;
@@ -261,13 +261,13 @@ static int pnglib_interlace(lua_State *L)
     int ysize = lmt_tointeger(L, 2);
     int slice = lmt_tointeger(L, 3);
     if (outside_limits(xsize, ysize, slice)) {
-        tex_formatted_warning("png interlace", "overflow: %i x %i x %i", xsize, ysize, slice);
+        tex_formatted_warning("lua:png", "interlace: overflow: %i x %i x %i", xsize, ysize, slice);
         return 0;
     }
     /* dimensions */
     int pass = lmt_tointeger(L, 4);
     if (pass < 1 || pass > 7) {
-        tex_formatted_warning("png interlace", "bass pass: %i (1..7)", pass);
+        tex_formatted_warning("lua:png", "interlace: bass pass: %i (1..7)", pass);
         return 0;
     } else {
         pass--;
@@ -303,17 +303,17 @@ static int pnglib_interlace(lua_State *L)
     char       *out   = NULL;
     /* */
     if (size < 0) {
-        tex_formatted_warning("png interlace", "overflow: %i x %i", xsize, ysize);
+        tex_formatted_warning("lua:png", "interlace: overflow: %i x %i", xsize, ysize);
         return 0;
     }
     if ((size_t) nx * (size_t) ny * (size_t) slice > isize) {
-        tex_formatted_warning("png interlace", "input too small: %i bytes needed, %i provided", (int) ((size_t) nx * (size_t) ny * (size_t) slice), (int) isize);
+        tex_formatted_warning("lua:png", "interlace: input too small: %i bytes needed, %i provided", (int) ((size_t) nx * (size_t) ny * (size_t) slice), (int) isize);
         return 0;
     }
     if (pass > 0) {
         pre = luaL_checklstring(L, 6, &psize);
         if (psize < (size_t) size) {
-            tex_formatted_warning("png interlace", "output sizes don't match: %i expected, %i provided", size, (int) psize);
+            tex_formatted_warning("lua:png", "interlace: output sizes don't match: %i expected, %i provided", size, (int) psize);
             return 0;
         }
     }
@@ -326,7 +326,7 @@ static int pnglib_interlace(lua_State *L)
             memcpy(out, pre, (size_t) size);
         }
     } else {
-        tex_normal_warning("png interlace", "not enough memory");
+        tex_normal_warning("lua:png", "interlace: not enough memory");
         return 0;
     }
     switch (slice) {
@@ -393,23 +393,23 @@ static int pnglib_expand(lua_State *L)
     int xline     = lmt_tointeger(L, 5);
     int factor    = lua_toboolean(L, 6);
     if (outside_limits(xsize, ysize, 1)) { /* the last 1 is a cheat */
-        tex_formatted_warning("png expand", "overflow: %i x %i", xsize, ysize);
+        tex_formatted_warning("lua:png", "expand: overflow: %i x %i", xsize, ysize);
         return 0;
     }
     int size      = ysize * xsize;
     int extra     = ysize * xsize + 16; /* probably a few bytes is enough */
     int perbyte   = parts == 4 ? 2 : (parts == 2 ? 4 : 8);
     if (xline <= 0 || (int64_t) xline * (int64_t) ysize > (int64_t) tsize) {
-        tex_formatted_warning("png expand","expand sizes don't match: %i expected, %i provided", (int) ((int64_t) xline * ysize), (int) tsize);
+        tex_formatted_warning("lua:png", "expand: expand sizes don't match: %i expected, %i provided", (int) ((int64_t) xline * ysize), (int) tsize);
         return 0;
     }
     if ((int64_t) xline * perbyte > (int64_t) xsize) {
-        tex_formatted_warning("png expand", "expanded line too wide: %i > %i", (int) ((int64_t) xline * perbyte), xsize);
+        tex_formatted_warning("lua:png", "expand: expanded line too wide: %i > %i", (int) ((int64_t) xline * perbyte), xsize);
         return 0;
     }
     o = pnglib_memory_malloc(extra);
     if (! o) {
-        tex_normal_warning ("png expand", "not enough memory");
+        tex_normal_warning ("lua:png", "expand: not enough memory");
         return 0;
     }
     /* we could use on branch and factor variables, saves code, costs cycles */
@@ -761,7 +761,7 @@ static int pnglib_tocmyk(lua_State *L)
             o = pnglib_memory_malloc(8 * (tfloor(tsize/6) + 1)); /*tex Plus some slack. */
         }
         if (! o) {
-            tex_normal_warning("png tocmyk", "not enough memory");
+            tex_normal_warning("lua:png", "tocmyk: not enough memory");
             return 0;
         } else if (depth == 8) {
             for (size_t i = 0; i < tsize; ) {
@@ -800,7 +800,7 @@ static int pnglib_togray(lua_State *L)
         size_t osize = 0;
         char *o = pnglib_memory_malloc(tsize/3 + 1); /*tex Plus some slack. */
         if (! o) {
-            tex_normal_warning("png togray", "not enough memory");
+            tex_normal_warning("lua:png", "togray: not enough memory");
             return 0;
         } else if (depth == 8) {
             if (average) {
@@ -857,7 +857,7 @@ static int pnglib_tomask(lua_State *L) /* for palette */
     int ysize      = lmt_tointeger(L, 4);
     int colordepth = lmt_tointeger(L, 5);
     if (outside_limits(xsize, ysize, colordepth)) {
-        tex_formatted_warning("png tomask", "overflow: %i x %i x %i", xsize, ysize, colordepth);
+        tex_formatted_warning("lua:png", "tomask: overflow: %i x %i x %i", xsize, ysize, colordepth);
         return 0;
     }
     size_t osize = (size_t) xsize * (size_t) ysize;
@@ -924,7 +924,7 @@ static int pnglib_makemask(lua_State *L) /* for palette */
     const char *content  = luaL_checklstring(L, 1, &size);
     char *mask = pnglib_memory_malloc(size);
     if (! mask) {
-        tex_normal_warning("png makemask", "not enough memory");
+        tex_normal_warning("lua:png", "makemask: not enough memory");
         return 0;
     }
     char mapping[256] = { 0x00 };
@@ -1000,7 +1000,7 @@ static int pnglib_reduce(lua_State *L)
         int ny = lmt_tointeger(L, 3);
         int nz = lmt_tointeger(L, 4);
         if (outside_limits(nx, ny, nz)) { /* the last 1 is a cheat */
-            tex_formatted_warning("png reduce", "overflow: %i x %i x %i", nx, ny, nz);
+            tex_formatted_warning("lua:png", "reduce: overflow: %i x %i x %i", nx, ny, nz);
             return 0;
         }
         if (nx * ny * nz == (int) size) {

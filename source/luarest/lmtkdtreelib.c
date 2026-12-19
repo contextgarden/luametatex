@@ -54,7 +54,7 @@ inline static kdtree kdtreelib_aux_check_is_valid(lua_State *L, int n)
             return t;
         }
     }
-    tex_normal_warning("kdtree lib", "lua <kdtree> expected");
+    tex_normal_warning("lua:kdtree", "lua <kdtree> expected");
     return NULL;
 }
 

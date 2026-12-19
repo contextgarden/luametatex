@@ -2257,7 +2257,7 @@ static inline int io_aux_check_popen(lua_State *L, const char **filename, const 
                         }
                     }
                 } else {
-                    tex_formatted_warning("io.open", "alternative: %s\n", lua_tostring(L, -1));
+                    tex_formatted_warning("lua:io", "alternative: %s", lua_tostring(L, -1));
                 }
                 lua_pop(L, 1); // pop result/error from pcall
             } else {

@@ -196,7 +196,7 @@ inline static void vectorlib_aux_copy_data(vector v, const vector a)
 static inline vector vectorlib_aux_push(lua_State *L, int r, int c, int s)
 {
     if (r >= max_vector_rows || c >= max_vector_columns || r*c > max_vector) {
-        tex_formatted_error("vector lib", "you can have %i rows, %i columns and at most %i entries", max_vector_rows, max_vector_columns, max_vector);
+        tex_formatted_error("lua:vector", "you can have %i rows, %i columns and at most %i entries", max_vector_rows, max_vector_columns, max_vector);
         return NULL;
     } else {
         vector v = lua_newuserdatauv(L, 6 * sizeof(int) + r * c * sizeof(double), 0);
@@ -2483,7 +2483,7 @@ static int vectorlib_mesh_getdimensions(lua_State *L)
 static int vectorlib_contour_aux_okay(int condition, const char *where, const char *message)
 {
     if (! condition) {
-        tex_formatted_error("vector lib", "error in vector.%s: %s\n", where, message);
+        tex_formatted_error("lua:vector", "error in vector.%s: %s", where, message);
     }
     return condition;
 }
@@ -2866,7 +2866,7 @@ static int vectorlib_contour_average(lua_State *L)
                         }
                         a++;
                     } else if (! tolerant) {
-                        tex_formatted_error("vector lib", "error in vector.average, invalid point index");
+                        tex_formatted_error("lua:vector", "error in vector.average, invalid point index");
                         a = 0;
                         break;
                     }
@@ -3616,7 +3616,7 @@ static int vectorlib_point_normalize(lua_State *L)
 points vectorlib_points_aux_push(lua_State *L, int r, int c, int type, int wipe, int step)
 {
     if (r < 1 || c < 1 || r > max_point_rows || c > max_point_columns || r * c > max_point) {
-        tex_formatted_error("vector lib", "you can have [1..%i] rows, [1..%i] columns and at most %i entries, requested: %i x %i = %i", max_point_rows, max_point_columns, max_point, r, c, r * c);
+        tex_formatted_error("lua:vector", "you can have [1..%i] rows, [1..%i] columns and at most %i entries, requested: %i x %i = %i", max_point_rows, max_point_columns, max_point, r, c, r * c);
         return NULL;
     } else {
         points p = lua_newuserdatauv(L, sizeof(pointsdata), 0);
@@ -4237,7 +4237,7 @@ static int vectorlib_points_gettriangle(lua_State *L)
 normals vectorlib_normals_aux_push(lua_State *L, int s, int wipe)
 {
     if (s < 1 || s > max_vector_rows) {
-        tex_formatted_error("vector lib", "you can have at most %i norm entries, requested: %i", max_vector_rows, s);
+        tex_formatted_error("lua:vector", "you can have at most %i norm entries, requested: %i", max_vector_rows, s);
         return NULL;
     } else {
         normals n = lua_newuserdatauv(L, sizeof(normalsdata), 0);

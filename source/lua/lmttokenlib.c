@@ -610,7 +610,7 @@ lua_token *tokenlib_aux_check_istoken(lua_State *L, int ud)
 {
     lua_token *t = tokenlib_aux_maybe_istoken(L, ud);
     if lmt_unlikely(! t) {
-        tex_formatted_error("token lib", "lua <token> expected, not an object with type %s", luaL_typename(L, ud));
+        tex_formatted_error("lua:token", "lua <token> expected, not an object with type %s", luaL_typename(L, ud));
     }
     return t;
 }
@@ -619,7 +619,7 @@ static lua_token_package *tokenlib_aux_check_ispackage(lua_State *L, int ud)
 {
     lua_token_package *t = tokenlib_aux_maybe_ispackage(L, ud);
     if lmt_unlikely(! t) {
-        tex_formatted_error("token lib", "lua <token package> expected, not an object with type %s", luaL_typename(L, ud));
+        tex_formatted_error("lua:token", "lua <token package> expected, not an object with type %s", luaL_typename(L, ud));
     }
     return t;
 }
@@ -2638,7 +2638,7 @@ static int tokenlib_create(lua_State *L)
                     case ignore_cmd:
                     case comment_cmd:
                     case invalid_char_cmd:
-                     /* tex_formatted_warning("token lib","not a good token, catcode %i can not be returned, so 12 will be used",(int) cmd); */
+                     /* tex_formatted_warning("lua:token","not a good token, catcode %i can not be returned, so 12 will be used",(int) cmd); */
                         cmd = other_char_cmd;
                         break;
                     case active_char_cmd:

@@ -111,9 +111,9 @@ static int xcomplexlib_cerf_voigt_hwhm (lua_State *L)
     double result = voigt_hwhm(sigma, gamma, &error);
     lua_pushnumber(L, result);
     switch (error) {
-        case 1 : tex_formatted_warning("voigt_hwhm", "bad arguments");  break;
-        case 2 : tex_formatted_warning("voigt_hwhm", "huge deviation"); break;
-        case 3 : tex_formatted_warning("voigt_hwhm", "no convergence"); break;
+        case 1 : tex_formatted_warning("lua:voigt", "bad arguments");  break;
+        case 2 : tex_formatted_warning("lua:voigt", "huge deviation"); break;
+        case 3 : tex_formatted_warning("lua:voigt", "no convergence"); break;
     }
     return 1;
 }
@@ -125,7 +125,7 @@ static struct luaL_Reg xcomplexlib_cerf_function_list[] = {
     { "erfi",       xcomplexlib_cerf_erfi       },
     { "dawson",     xcomplexlib_cerf_dawson     },
     { "voigt",      xcomplexlib_cerf_voigt      },
-    { "voigt_hwhm", xcomplexlib_cerf_voigt_hwhm },
+    { "lua:voigt", xcomplexlib_cerf_voigt_hwhm },
     { NULL,         NULL                        },
 };
 

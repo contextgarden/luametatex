@@ -211,7 +211,7 @@ static int mujslib_register_function(lua_State * L, int old_id)
         }
         return new_id;
     } else {
-        tex_normal_warning("mujs", "register callback: expecting a function, the previous one is cleared");
+        tex_normal_warning("lua:mujs", "register callback: expecting a function, the previous one is cleared");
         if (old_id > 0) {
             luaL_unref(L, LUA_REGISTRYINDEX, old_id);
         }
@@ -236,7 +236,7 @@ static char *mujslib_find_file(const char *fname, const char *fmode)
         lua_pushstring(L, fname);
         lua_pushstring(L, fmode);
         if (lua_pcall(L, 2, 1, 0)) {
-            tex_formatted_warning("mujs", "find file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
+            tex_formatted_warning("lua:mujs", "find file: %s", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
         } else {
             const char *x = lua_tostring(L, -1);
             if (x) {
@@ -246,7 +246,7 @@ static char *mujslib_find_file(const char *fname, const char *fmode)
         lua_settop(L, top);
         return s;
     } else {
-        tex_normal_warning("mujs", "missing callback: find file");
+        tex_normal_warning("lua:mujs", "missing callback: find file");
     }
     return NULL;
 }
@@ -276,7 +276,7 @@ static void mujslib_aux_texcprint(js_State *J, int ispartial)
             lmt_cstring_print(c, s, ispartial);
         }
     } else {
-        tex_normal_warning("mujs", "invalid argument(s) for printing to tex");
+        tex_normal_warning("lua:mujs", "invalid argument(s) for printing to tex");
     }
     mujslib_state.js_pushundefined(J);
 }
@@ -294,7 +294,7 @@ static void mujslib_aux_feedback(const char *category, const char *message)
             lua_pushstring(L, category);
             lua_pushstring(L, message);
             if (lua_pcall(L, 2, 0, 0)) {
-                tex_formatted_warning("mujs", "console: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
+                tex_formatted_warning("lua:mujs", "console: %s", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
             }
             lua_settop(L, top);
         } else {
@@ -343,7 +343,7 @@ static int mujslib_dofile(lua_State *L)
             }
         }
     } else {
-        tex_normal_warning("mujs", "not initialized");
+        tex_normal_warning("lua:mujs", "not initialized");
     }
     return 0;
 }
@@ -357,14 +357,14 @@ static int mujslib_file_close_id(int id)
             lua_rawgeti(L, LUA_REGISTRYINDEX, mujslib_state.close_file_id);
             lua_pushinteger(L, id);
             if (lua_pcall(L, 1, 0, 0)) {
-                tex_formatted_warning("mujs", "close file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
+                tex_formatted_warning("lua:mujs", "close file: %s", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
                 lua_settop(L, top);
                 return 0;
             }
             lua_settop(L, top);
             return 1;
         } else {
-            tex_normal_warning("mujs", "missing callback: close file");
+            tex_normal_warning("lua:mujs", "missing callback: close file");
         }
     }
     return 0;
@@ -423,7 +423,7 @@ static void mujslib_file_read(js_State *J)
                     n = 2;
                 }
                 if (lua_pcall(L, n, 1, 0)) {
-                    tex_formatted_warning("mujs", "read file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
+                    tex_formatted_warning("lua:mujs", "read file: %s", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
                 } else {
                     const char *result = lua_tostring(L, -1);
                     if (result) {
@@ -435,7 +435,7 @@ static void mujslib_file_read(js_State *J)
                 lua_settop(L, top);
             }
         } else {
-            tex_normal_warning("mujs", "missing callback: read file");
+            tex_normal_warning("lua:mujs", "missing callback: read file");
         }
     }
     mujslib_state.js_pushundefined(J);
@@ -467,7 +467,7 @@ static void mujslib_file_seek(js_State *J)
                     n = 3;
                 }
                 if (lua_pcall(L, n, 1, 0)) {
-                    tex_formatted_warning("mujs", "seek file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
+                    tex_formatted_warning("lua:mujs", "seek file: %s", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
                 } else if (lua_type(L, -1) == LUA_TNUMBER) {
                     mujslib_state.js_pushnumber(J, lua_tonumber(L, -1));
                     lua_settop(L, top);
@@ -476,7 +476,7 @@ static void mujslib_file_seek(js_State *J)
                 lua_settop(L, top);
             }
         } else {
-            tex_normal_warning("mujs", "missing callback: seek file");
+            tex_normal_warning("lua:mujs", "missing callback: seek file");
         }
     }
     mujslib_state.js_pushundefined(J);
@@ -498,7 +498,7 @@ static void mujslib_file_new(js_State *J)
                     n = 2;
                 }
                 if (lua_pcall(L, n, 1, 0)) {
-                    tex_formatted_warning("mujs", "open file: %s\n", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
+                    tex_formatted_warning("lua:mujs", "open file: %s", lua_tostring(L, -1) ? lua_tostring(L, -1) : "(non-string error)");
                 } else {
                     int fid = (int) lmt_tointeger(L, -1);
                     if (fid > 0) {
@@ -517,7 +517,7 @@ static void mujslib_file_new(js_State *J)
                 lua_settop(L, top);
             }
         } else {
-            tex_normal_warning("mujs", "missing callback: open file");
+            tex_normal_warning("lua:mujs", "missing callback: open file");
         }
     }
     mujslib_state.js_pushundefined(J);
@@ -644,6 +644,6 @@ static struct luaL_Reg mujslib_function_list[] = {
 
 int luaopen_mujs(lua_State *L)
 {
-    lmt_library_register(L, "mujs", mujslib_function_list);
+    lmt_library_register(L, "lua:mujs", mujslib_function_list);
     return 0;
 }

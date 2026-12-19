@@ -53,7 +53,7 @@ static void *hnj_malloc(int size)
 {
     void *p = lmt_memory_malloc((size_t) size);
     if (! p) {
-        tex_formatted_error("hyphenation", "allocating %d bytes failed\n", size);
+        tex_formatted_error("hyphenation", "allocating %d bytes failed", size);
     }
     return p;
 }
@@ -62,7 +62,7 @@ static void *hnj_realloc(void *p, int size)
 {
     void *n = lmt_memory_realloc(p, (size_t) size);
     if (! n) {
-        tex_formatted_error("hyphenation", "reallocating %d bytes failed\n", size);
+        tex_formatted_error("hyphenation", "reallocating %d bytes failed", size);
     }
     return n;
 }

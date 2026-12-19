@@ -634,7 +634,7 @@ void tex_adjust_attach(halfword box, halfword adjust)
                 node_subtype(adjust) = local_adjust_code;
                 break;
             case local_adjust_code:
-                tex_normal_error("vadjust post", "unexpected local attach");
+                tex_normal_error("vadjust", "post: unexpected local attach");
                 break;
         }
     } else {
@@ -658,7 +658,7 @@ void tex_adjust_passon(halfword box, halfword adjust)
                         lmt_packaging_state.pre_adjust_tail = tex_append_adjust_list(pre_adjust_head, lmt_packaging_state.pre_adjust_tail, adjust, "passon");
                     }
                 } else {
-                    tex_normal_error("vadjust pre", "invalid list");
+                    tex_normal_error("vadjust", "pre: invalid list");
                 }
                 break;
             case post_adjust_code:
@@ -672,11 +672,11 @@ void tex_adjust_passon(halfword box, halfword adjust)
                         lmt_packaging_state.post_adjust_tail = tex_append_adjust_list(post_adjust_head, lmt_packaging_state.post_adjust_tail, adjust, "passon");
                     }
                 } else {
-                    tex_normal_error("vadjust post", "invalid list");
+                    tex_normal_error("vadjust", "post: invalid list");
                 }
                 break;
             case local_adjust_code:
-                tex_normal_error("vadjust post", "unexpected local passon");
+                tex_normal_error("vadjust", "post: unexpected local passon");
                 break;
         }
     } else {

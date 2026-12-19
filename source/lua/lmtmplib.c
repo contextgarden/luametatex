@@ -343,12 +343,12 @@ static mplib_state_info mplib_state = {
 
 static void mplib_aux_invalid_object_warning(const char *detail)
 {
-    tex_formatted_warning("mp lib","lua <mp %s> expected", detail);
+    tex_formatted_warning("lua:mp","lua <mp %s> expected", detail);
 }
 
 static void mplib_aux_invalid_object_error(const char * detail)
 {
-    tex_formatted_error("mp lib","lua <mp %s> expected", detail);
+    tex_formatted_error("lua:mp","lua <mp %s> expected", detail);
 }
 
 /*tex
@@ -848,7 +848,7 @@ static char *mplib_aux_find_file(MP mp, const char *fname, const char *fmode, in
         }
         ++mplib_state.file_callbacks;
         if lmt_unlikely(lua_pcall(L, 3, 1, 0)) {
-            tex_formatted_warning("mplib", "find file: %s", lua_tostring(L, -1));
+            tex_formatted_warning("lua:mp", "find file: %s", lua_tostring(L, -1));
         } else {
             s = lmt_string_from_index(L, -1);
         }
@@ -1176,7 +1176,7 @@ static char *mplib_aux_run_script(MP mp, const char *str, size_t len, int n)
         }
         ++mplib_state.script_callbacks;
         if lmt_unlikely(lua_pcall(L, 1, 2, 0)) {
-            tex_formatted_warning("mplib", "run script: %s", lua_tostring(L, -1));
+            tex_formatted_warning("lua:mp", "run script: %s", lua_tostring(L, -1));
         } else if (lua_toboolean(L, -1)) {
             /* value boolean */
             mplib_aux_inject_whatever(L, mp, -2);
@@ -1211,7 +1211,7 @@ static void mplib_aux_run_internal(MP mp, int action, int n, int type, const cha
                 return;
             }
         }
-        tex_formatted_warning("mplib", "run internal: %s", lua_tostring(L, -1));
+        tex_formatted_warning("lua:mp", "run internal: %s", lua_tostring(L, -1));
     }
 }
 
@@ -1226,7 +1226,7 @@ static char *mplib_aux_make_text(MP mp, const char *str, size_t len, int mode)
         lua_pushinteger(L, mode);
         ++mplib_state.text_callbacks;
         if lmt_unlikely(lua_pcall(L, 2, 1, 0)) {
-            tex_formatted_warning("mplib", "make text: %s", lua_tostring(L, -1));
+            tex_formatted_warning("lua:mp", "make text: %s", lua_tostring(L, -1));
         } else {
             s = lmt_string_from_index(L, -1);
         }
@@ -1246,7 +1246,7 @@ static void mplib_aux_run_logger(MP mp, int target, const char *str, size_t len)
         lua_pushlstring(L, str, len);
         ++mplib_state.log_callbacks;
         if lmt_unlikely(lua_pcall(L, 2, 0, 0)) {
-            tex_formatted_warning("mplib", "run logger: %s", lua_tostring(L, -1));
+            tex_formatted_warning("lua:mp", "run logger: %s", lua_tostring(L, -1));
         }
         lua_settop(L, stacktop);
     }
@@ -1264,7 +1264,7 @@ static int mplib_aux_run_overload(MP mp, int property, const char *str, int mode
         lua_pushinteger(L, mode);
         ++mplib_state.overload_callbacks;
         if lmt_unlikely(lua_pcall(L, 3, 1, 0)) {
-            tex_formatted_warning("mplib", "run overload: %s", lua_tostring(L, -1));
+            tex_formatted_warning("lua:mp", "run overload: %s", lua_tostring(L, -1));
             quit = 1;
         } else {
             quit = lua_toboolean(L, -1);
@@ -1285,7 +1285,7 @@ static void mplib_aux_run_error(MP mp, const char *str, const char *help, int in
         lua_pushinteger(L, interaction);
         ++mplib_state.error_callbacks;
         if lmt_unlikely(lua_pcall(L, 3, 0, 0)) {
-           tex_formatted_warning("mplib", "run error: %s", lua_tostring(L, -1));
+           tex_formatted_warning("lua:mp", "run error: %s", lua_tostring(L, -1));
         }
         lua_settop(L, stacktop);
     }
@@ -1299,7 +1299,7 @@ static void mplib_aux_run_status(MP mp)
         lua_rawgeti(L, LUA_REGISTRYINDEX, mp->run_status_id);
         ++mplib_state.status_callbacks;
         if lmt_unlikely(lua_pcall(L, 0, 0, 0)) {
-           tex_formatted_warning("mplib", "run status: %s", lua_tostring(L, -1));
+           tex_formatted_warning("lua:mp", "run status: %s", lua_tostring(L, -1));
         }
         lua_settop(L, stacktop);
     }
@@ -1335,7 +1335,7 @@ static void *mplib_aux_open_file(MP mp, const char *fname, const char *fmode, in
             ++mplib_state.file_callbacks;
             if (lua_pcall(L, 3, 1, 0)) {
                 const char *error = lua_tostring(L, -1);
-                tex_formatted_warning("mplib", "open file: %s", error ? error : "callback failed");
+                tex_formatted_warning("lua:mp", "open file: %s", error ? error : "callback failed");
                 lua_settop(L, stacktop);
                 mp_memory_free(index);
                 return NULL;
@@ -1343,7 +1343,7 @@ static void *mplib_aux_open_file(MP mp, const char *fname, const char *fmode, in
                 lua_pushvalue(L, -1);
                 *((int*) index) = luaL_ref(L, LUA_REGISTRYINDEX);
             } else {
-                tex_normal_warning("mplib", "open file: table expected");
+                tex_normal_warning("lua:mp", "open file: table expected");
                 lua_settop(L, stacktop);
                 mp_memory_free(index);
                 return NULL;
@@ -2314,19 +2314,19 @@ static int mplib_new(lua_State *L)
                         options->job_name = lmt_memory_strdup(lua_tostring(L, -1));
                     } else if (lua_key_eq(s, find_file)) {
                         if (mplib_aux_find_file_function(L, options)) {
-                            tex_normal_warning("mplib", "find file: function expected");
+                            tex_normal_warning("lua:mp", "find file: function expected");
                         }
                     } else if (lua_key_eq(s, run_script)) {
                         if (mplib_aux_run_script_function(L, options)) {
-                            tex_normal_warning("mplib", "run script: function expected");
+                            tex_normal_warning("lua:mp", "run script: function expected");
                         }
                     } else if (lua_key_eq(s, run_internal)) {
                         if (mplib_aux_run_internal_function(L, options)) {
-                            tex_normal_warning("mplib", "run internal: function expected");
+                            tex_normal_warning("lua:mp", "run internal: function expected");
                         }
                     } else if (lua_key_eq(s, make_text)) {
                         if (mplib_aux_make_text_function(L, options)) {
-                            tex_normal_warning("mplib", "make text: function expected");
+                            tex_normal_warning("lua:mp", "make text: function expected");
                         }
                     } else if (lua_key_eq(s, math_mode)) {
                         options->math_mode = luaL_checkoption(L, -1, "scaled", mplib_math_options);
@@ -2340,23 +2340,23 @@ static int mplib_new(lua_State *L)
                         options->halt_on_error = (int) lua_toboolean(L, -1);
                     } else if (lua_key_eq(s, run_logger)) {
                         if (mplib_aux_run_logger_function(L, options)) {
-                            tex_normal_warning("mplib", "run logger: function expected");
+                            tex_normal_warning("lua:mp", "run logger: function expected");
                         }
                     } else if (lua_key_eq(s, run_overload)) {
                         if (mplib_aux_run_overload_function(L, options)) {
-                            tex_normal_warning("mplib", "run overload: function expected");
+                            tex_normal_warning("lua:mp", "run overload: function expected");
                         }
                     } else if (lua_key_eq(s, run_error)) {
                         if (mplib_aux_run_error_function(L, options)) {
-                            tex_normal_warning("mplib", "run error: function expected");
+                            tex_normal_warning("lua:mp", "run error: function expected");
                         }
                     } else if (lua_key_eq(s, run_status)) {
                         if (mplib_aux_run_status_function(L, options)) {
-                            tex_normal_warning("mplib", "run status: function expected");
+                            tex_normal_warning("lua:mp", "run status: function expected");
                         }
                     } else if (lua_key_eq(s, open_file)) {
                         if (mplib_aux_open_file_function(L, options)) {
-                            tex_normal_warning("mplib", "open file: function expected");
+                            tex_normal_warning("lua:mp", "open file: function expected");
                         }
                     } else if (lua_key_eq(s, bend_tolerance)) {
                         bendtolerance = lua_tonumber(L, -1);
@@ -2368,7 +2368,7 @@ static int mplib_new(lua_State *L)
             }
         }
         if (! options->job_name || ! *(options->job_name)) {
-            tex_normal_warning("mplib", "job_name is not set");
+            tex_normal_warning("lua:mp", "job_name is not set");
             mplib_aux_release_options(L, options);
             /* lua will clean up the userdata */
             goto BAD;
@@ -3302,7 +3302,7 @@ static void mplib_aux_with_path(lua_State *L, MP mp, int index, int inject)
     }
   WRAPUP:
     if (errormsg) {
-        tex_formatted_error("mp lib", "invalid path injection: %s, possible memory loss", errormsg);
+        tex_formatted_error("lua:mp", "invalid path injection: %s, possible memory loss", errormsg);
     }
 }
 

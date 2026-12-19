@@ -125,7 +125,7 @@ static decimal xdecimallib_get(lua_State *L, int i)
                 if (d) { 
                     return d; 
                 } else { 
-                    tex_formatted_error("decimal lib", "lua <decimal> expected, not an object with type %s", luaL_typename(L, i));
+                    tex_formatted_error("lua:decimal", "lua <decimal> expected, not an object with type %s", luaL_typename(L, i));
                     goto INVALID;
                 }
             }

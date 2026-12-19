@@ -2135,7 +2135,7 @@ void tex_unsave(void)
                                 tex_lua_string_start();
                             }
                         } else {
-                            tex_normal_error("lua restore", "invalid number");
+                            tex_normal_error("stack", "lua restore: invalid number");
                         }
                         append = true;
                         break;
@@ -2160,7 +2160,7 @@ void tex_unsave(void)
                     }
                 default:
                     /* we have a messed up save pointer */
-                    tex_formatted_error("tex unsave", "bad save type case %d, probably a stack pointer issue", save_type(lmt_save_state.save_stack_data.ptr));
+                    tex_formatted_error("stack", "tex unsave: bad save type case %d, probably a stack pointer issue", save_type(lmt_save_state.save_stack_data.ptr));
                     break;
             }
         }

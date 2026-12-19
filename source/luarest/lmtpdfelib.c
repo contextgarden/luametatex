@@ -63,7 +63,7 @@ typedef struct pdfe_reference {
 
 static void pdfe_invalid_object_warning(const char *detail, int where)
 {
-    tex_formatted_warning("pdfe lib", "lua <pdfe %s> expected, case %i", detail, where);
+    tex_formatted_warning("lua:pdfe", "lua <pdfe %s> expected, case %i", detail, where);
 }
 
 /* todo: use luaL_checkudata */
@@ -923,7 +923,7 @@ static int pdfelib_open(lua_State *L)
     if (f && aux_pdfelib_open(L, f)) {
         return 1;
     } else {
-     /* tex_normal_warning("pdfe lib", "no valid file handle"); */ /* the caller should handle it */
+     /* tex_normal_warning("lua:pdfe", "no valid file handle"); */ /* the caller should handle it */
         return 0;
     }
 }
@@ -938,11 +938,11 @@ static int pdfelib_openfile(lua_State *L)
         if (f && aux_pdfelib_open(L, f)) {
             return 1;
         } else {
-         /* tex_normal_warning("pdfe lib", "no valid file handle"); */ /* the caller should handle it */
+         /* tex_normal_warning("lua:pdfe", "no valid file handle"); */ /* the caller should handle it */
             return 0;
         }
     } else {
-     /* tex_normal_warning("pdfe lib", "no valid file userdata"); */ /* the caller should handle it */
+     /* tex_normal_warning("lua:pdfe", "no valid file userdata"); */ /* the caller should handle it */
         return 0;
     }
 }
@@ -955,7 +955,7 @@ static int pdfelib_new(lua_State *L)
         case LUA_TSTRING:
             docstream = lua_tolstring(L, 1, &streamsize);
             if (! docstream) {
-                tex_normal_warning("pdfe lib", "invalid string");
+                tex_normal_warning("lua:pdfe", "invalid string");
                 return 0;
             } else {
                 break;
@@ -967,13 +967,13 @@ static int pdfelib_new(lua_State *L)
             */
             docstream = (const char *) lua_touserdata(L, 1);
             if (! docstream) {
-                tex_normal_warning("pdfe lib", "invalid lightuserdata");
+                tex_normal_warning("lua:pdfe", "invalid lightuserdata");
                 return 0;
             } else {
                 break;
             }
         default:
-            tex_normal_warning("pdfe lib", "string or lightuserdata expected");
+            tex_normal_warning("lua:pdfe", "string or lightuserdata expected");
             return 0;
     }
     {
@@ -1001,13 +1001,13 @@ static int pdfelib_new(lua_State *L)
                 p->memstream = memstream;
                 return 1;
             } else {
-                tex_normal_warning("pdfe lib", "unable to handle stream");
+                tex_normal_warning("lua:pdfe", "unable to handle stream");
             }
         } else {
-            tex_normal_warning("pdfe lib", "not enough memory for new stream");
+            tex_normal_warning("lua:pdfe", "not enough memory for new stream");
         }
     } else {
-        tex_normal_warning("pdfe lib", "stream with size > 0 expected");
+        tex_normal_warning("lua:pdfe", "stream with size > 0 expected");
     }
     return 0;
 }
@@ -1357,18 +1357,18 @@ static int pdfelib_valid_index(lua_State *L, void **p, int *t)
     if (! *p) {
         switch (*t) {
             case LUA_TSTRING:
-                tex_normal_warning("pdfe lib", "lua <pdfe dictionary> expected");
+                tex_normal_warning("lua:pdfe", "lua <pdfe dictionary> expected");
                 break;
             case LUA_TNUMBER:
-                tex_normal_warning("pdfe lib", "lua <pdfe array> expected");
+                tex_normal_warning("lua:pdfe", "lua <pdfe array> expected");
                 break;
             default:
-                tex_normal_warning("pdfe lib", "invalid arguments");
+                tex_normal_warning("lua:pdfe", "invalid arguments");
                 break;
         }
         return 0;
     } else if (! lua_getmetatable(L, 1)) {
-        tex_normal_warning("pdfe lib", "first argument should be a <pde array> or <pde dictionary>");
+        tex_normal_warning("lua:pdfe", "first argument should be a <pde array> or <pde dictionary>");
         return 0;
     } else {
         return 1;
@@ -1377,7 +1377,7 @@ static int pdfelib_valid_index(lua_State *L, void **p, int *t)
 
 static void pdfelib_invalid_index_warning(void)
 {
-    tex_normal_warning("pdfe lib", "second argument should be integer or string");
+    tex_normal_warning("lua:pdfe", "second argument should be integer or string");
 }
 
 /*tex
@@ -1955,7 +1955,7 @@ static const struct luaL_Reg pdfelib_reference_metatable[] = {
 static void pdfelib_message(const char *message, void *alien)
 {
     (void) (alien);
-    tex_normal_warning("pdfe", message);
+    tex_normal_warning("lua:pdfe", message);
 }
 
 int luaopen_pdfe(lua_State *L)

@@ -42,7 +42,7 @@ lmt_library lmt_library_load(lua_State *L, const char *filename)
         lib.lib = lmt_library_open_indeed(filename);
         lib.okay = lib.lib != NULL;
         if (! lib.okay) {
-            tex_formatted_error("lmt library", "unable to load '%s', error %i, quitting\n", filename, lmt_library_last_error());
+            tex_formatted_error("lua:lmt", "unable to load '%s', error %i, quitting", filename, lmt_library_last_error());
         }
     }
     return lib;
@@ -56,7 +56,7 @@ lmt_library_function lmt_library_find(lmt_library lib, const char *source)
             return target;
         } else {
             lib.okay = 0;
-            tex_formatted_error("lmt library", "unable to locate '%s', quitting\n", source);
+            tex_formatted_error("lua:lmt", "unable to locate '%s', quitting", source);
         }
     }
     return NULL;
@@ -87,7 +87,7 @@ static int librarylib_load(lua_State *L)
             }
         }
     } else {
-        tex_formatted_error("lmt library", "loading is not permitted, quitting\n");
+        tex_formatted_error("lua:lmt", "loading is not permitted, quitting");
     }
     return 0;
 };

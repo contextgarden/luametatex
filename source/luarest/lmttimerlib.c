@@ -154,7 +154,7 @@ typedef struct timer {
             lua_setmetatable(L, -2);
             memset(t, 0, sizeof(timer));
         } else {
-            tex_formatted_error("process lib", "out of memory");
+            tex_formatted_error("lua:process", "out of memory");
             lua_pushnil(L);
         }
         return 1;
@@ -184,7 +184,7 @@ typedef struct timer {
             lua_setmetatable(L, -2);
             memset(t, 0, sizeof(timer));
         } else {
-            tex_formatted_error("process lib", "out of memory");
+            tex_formatted_error("lua:process", "out of memory");
             lua_pushnil(L); /* never seen as we abort */
         }
         return 1;
@@ -213,7 +213,7 @@ typedef struct timer {
             lua_setmetatable(L, -2);
             memset(t, 0, sizeof(timer));
         } else {
-            tex_formatted_error("process lib", "out of memory");
+            tex_formatted_error("lua:process", "out of memory");
             lua_pushnil(L); /* never seen as we abort */
         }
         return 1;

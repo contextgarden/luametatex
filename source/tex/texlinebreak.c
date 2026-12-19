@@ -634,7 +634,7 @@ static halfword tex_aux_find_protchar_left(halfword l, int d)
             t = l;
             while (run && node_type(l) == hlist_node && box_list(l)) {
                 if (hlist_stack_level >= max_hlist_stack) {
-                 /* return tex_normal_error("push_node", "stack overflow"); */
+                 /* return tex_normal_error("push-node", "stack overflow"); */
                     return initial;
                 } else {
                     hlist_stack[hlist_stack_level++] = l;
@@ -646,7 +646,7 @@ static halfword tex_aux_find_protchar_left(halfword l, int d)
                  // /*tex Don't visit this node again. */
                  // if (hlist_stack_level <= 0) {
                  //     /*tex This can point to some bug. */
-                 //  /* return tex_normal_error("pop_node", "stack underflow (internal error)"); */
+                 //  /* return tex_normal_error("pop-node", "stack underflow (internal error)"); */
                  //     return initial;
                  // } else {
                         l = hlist_stack[--hlist_stack_level];
@@ -686,13 +686,13 @@ static halfword tex_aux_find_protchar_right(halfword l, halfword r)
             t = r;
             while (run && node_type(r) == hlist_node && box_list(r)) {
                 if (hlist_stack_level >= max_hlist_stack) {
-                 /* tex_normal_error("push_node", "stack overflow"); */
+                 /* tex_normal_error("push-node", "stack overflow"); */
                     return initial;
                 } else {
                     hlist_stack[hlist_stack_level++] = l;
                 }
                 if (hlist_stack_level >= max_hlist_stack) {
-                 /* tex_normal_error("push_node", "stack overflow"); */
+                 /* tex_normal_error("push-node", "stack overflow"); */
                     return initial;
                 } else {
                     hlist_stack[hlist_stack_level++] = r;
@@ -710,14 +710,14 @@ static halfword tex_aux_find_protchar_right(halfword l, halfword r)
                  // /*tex Don't visit this node again. */
                  // if (hlist_stack_level <= 0) {
                  //     /*tex This can point to some bug. */
-                 //     /* return tex_normal_error("pop_node", "stack underflow (internal error)"); */
+                 //     /* return tex_normal_error("pop-node", "stack underflow (internal error)"); */
                  //     return initial;
                  // } else {
                         r = hlist_stack[--hlist_stack_level];
                  // }
                     if (hlist_stack_level <= 0) {
                         /*tex This can point to some bug. */
-                     /* return tex_normal_error("pop_node", "stack underflow (internal error)"); */
+                     /* return tex_normal_error("pop-node", "stack underflow (internal error)"); */
                         return initial;
                     } else {
                         l = hlist_stack[--hlist_stack_level];

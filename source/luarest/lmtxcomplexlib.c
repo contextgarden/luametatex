@@ -50,7 +50,7 @@
                     if (c) { 
                         return *c;
                     } else {
-                        tex_formatted_error("complex lib", "lua <complex> expected, not an object with type %s", luaL_typename(L, i));
+                        tex_formatted_error("lua:complex", "lua <complex> expected, not an object with type %s", luaL_typename(L, i));
                         goto INVALID;
                     }
                 }
@@ -87,7 +87,7 @@
                     if (c) {
                         return *c;
                     } else {
-                        tex_formatted_error("complex lib", "lua <complex> expected, not an object with type %s", luaL_typename(L, i));
+                        tex_formatted_error("lua:complex", "lua <complex> expected, not an object with type %s", luaL_typename(L, i));
                         return (Complex) 0;
                     }
                 }

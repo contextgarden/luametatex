@@ -904,7 +904,7 @@ static int lualib_aux_stringcall(lua_State *L, lua_State *M)
                     const char *msg = lua_tostring(M, -1);
                  // lua_pop(L, 1);
                  // printf("string call, execute error: %s\n", msg);
-                    tex_normal_warning("string call, execute error", msg);
+                    tex_formatted_warning("lua:call", "execute error: %s", msg);
                 } else {
                     t = lua_gettop(M) - t + 1;
                     if (L != M) {
@@ -929,7 +929,7 @@ static int lualib_aux_stringcall(lua_State *L, lua_State *M)
                 }
             } else {
              // printf("string call, syntax error: %s\n", ls.s);
-                tex_normal_warning("string call, syntax error", ls.s);
+                tex_formatted_warning("lua:call", "syntax error: %s", ls.s);
             }
             lua_settop(M, top);
         }

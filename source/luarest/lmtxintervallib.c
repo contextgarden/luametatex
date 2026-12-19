@@ -201,7 +201,7 @@ static inline interval xintervallib_get(lua_State *L, int i)
                 if (u) {
                     return *u;
                 } else {
-                    tex_formatted_error("interval lib", "lua <interval> expected, not an object with type %s", luaL_typename(L, i));
+                    tex_formatted_error("lua:interval", "lua <interval> expected, not an object with type %s", luaL_typename(L, i));
                     goto INVALID;
                 }
             }

@@ -206,7 +206,7 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
                         *va_arg(vl, int *) = 0;
                         break;
                     default:
-                        return tex_formatted_error("callback", "boolean or nil expected, false or nil, not: %s\n", lua_typename(L, t));
+                        return tex_formatted_error("callback", "boolean or nil expected, false or nil, not: %s", lua_typename(L, t));
                 }
                 break;
             /*
@@ -219,7 +219,7 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
                         *va_arg(vl, int *) = lmt_tointeger(L, nres);
                         break;
                     default:
-                        return tex_formatted_error("callback", "number expected, not: %s\n", lua_typename(L, t));
+                        return tex_formatted_error("callback", "number expected, not: %s", lua_typename(L, t));
                 }
                 break;
             case callback_line_key:
@@ -249,7 +249,7 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
                         /*tex We assume no more arguments! */
                         return 0;
                     default:
-                        return tex_formatted_error("callback", "string or nil expected, not: %s\n", lua_typename(L, t));
+                        return tex_formatted_error("callback", "string or nil expected, not: %s", lua_typename(L, t));
                 }
                 break;
             case callback_strnumber_key:
@@ -267,7 +267,7 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
                         }
                         break;
                     default:
-                        return tex_formatted_error("callback", "string expected, not: %s\n", lua_typename(L, t));
+                        return tex_formatted_error("callback", "string expected, not: %s", lua_typename(L, t));
                }
                 break;
             case callback_lstring_key:
@@ -294,7 +294,7 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
                         }
                         break;
                     default:
-                        return tex_formatted_error("callback", "string expected, not: %s\n", lua_typename(L, t));
+                        return tex_formatted_error("callback", "string expected, not: %s", lua_typename(L, t));
                 }
                 break;
             case callback_node_key:
@@ -328,7 +328,7 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
                         }
                         break;
                     default:
-                        return tex_formatted_error("callback", "string expected, not: %s\n", lua_typename(L, t));
+                        return tex_formatted_error("callback", "string expected, not: %s", lua_typename(L, t));
                 }
                 break;
             case callback_result_s_key:
@@ -341,7 +341,7 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
                             *va_arg(vl, int *) = 0;
                             break;
                         } else {
-                            return tex_formatted_error("callback", "string, false or nil expected, not: %s\n", lua_typename(L, t));
+                            return tex_formatted_error("callback", "string, false or nil expected, not: %s", lua_typename(L, t));
                         }
                     case LUA_TSTRING:
                         {
@@ -363,7 +363,7 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
                         }
                         break;
                     default:
-                        return tex_formatted_error("callback", "string, false or nil expected, not: %s\n", lua_typename(L, t));
+                        return tex_formatted_error("callback", "string, false or nil expected, not: %s", lua_typename(L, t));
                 }
                 break;
             case callback_result_i_key:
@@ -377,7 +377,7 @@ static int callbacklib_aux_run(lua_State *L, int id, int special, const char *va
                 }
                 break;
             default:
-                return tex_formatted_error("callback", "invalid value type returned\n");
+                return tex_formatted_error("callback", "invalid value type returned");
         }
         nres++;
     }

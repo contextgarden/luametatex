@@ -42,7 +42,7 @@ static sa_tree_object *sparselib_aux_check_is_sa_object(lua_State *L, int n)
             return o;
         }
     }
-    tex_normal_warning("sparse lib", "lua <sparse object> expected");
+    tex_normal_warning("lua:sparse", "lua <sparse object> expected");
     return NULL;
 }
 

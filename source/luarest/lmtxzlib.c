@@ -196,7 +196,7 @@ static int xzlib_decompress(lua_State *L)
     struct xz_dec *decoder    = NULL;
 
     if (max > 0 && targetsize > max) {
-     // tex_formatted_warning("xz decompress", "target size: %i, max size: %i, overflow", targetsize, max);
+     // tex_formatted_warning("lua:xz", "target size: %i, max size: %i, overflow", targetsize, max);
         goto DONE;
     }
 

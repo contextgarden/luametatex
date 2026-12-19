@@ -1078,7 +1078,7 @@ static void enginelib_luaopen_liblist(lua_State *L, const luaL_Reg *lib)
 static int loadlib_warning(lua_State *L)
 {
     (void) L;
-    tex_normal_error("lua loadlib", "you can only load external libraries when --permitloadlib is given");
+    tex_normal_error("lua:loadlib", "you can only load external libraries when --permitloadlib is given");
     return 0;
 }
 

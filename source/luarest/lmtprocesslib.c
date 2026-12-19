@@ -145,7 +145,7 @@ static void processlib_callback(
             }
             char *buffer = lmt_memory_realloc(process->partial, capacity);
             if (! buffer) {
-                tex_formatted_warning("process lib", "out of memory in line buffering");
+                tex_formatted_warning("lua:process", "out of memory in line buffering");
                 return;
             }
             process->partial  = buffer;
@@ -363,12 +363,12 @@ static void processlib_callback(
                 NULL
             );
             if (hNull == INVALID_HANDLE_VALUE) {
-                tex_formatted_warning("process lib", "opening nul device failed");
+                tex_formatted_warning("lua:process", "opening nul device failed");
                 return 0;
             }
         } else {
             if (! process_create_pipe(&hRead, &hWrite, &sa)) {
-                tex_formatted_warning("process lib", "creating pipe failed");
+                tex_formatted_warning("lua:process", "creating pipe failed");
                 return 0;
             }
         }
@@ -387,7 +387,7 @@ static void processlib_callback(
             if (hRead)  CloseHandle(hRead);
             if (hWrite) CloseHandle(hWrite);
             if (hNull)  CloseHandle(hNull);
-            tex_formatted_warning("process lib", "out of memory");
+            tex_formatted_warning("lua:process", "out of memory");
             return 0;
         } else {
             memcpy(cmd_mutable, cmd_constant, len + 1);
@@ -412,7 +412,7 @@ static void processlib_callback(
             if (hRead)  CloseHandle(hRead);
             if (hWrite) CloseHandle(hWrite);
             if (hNull)  CloseHandle(hNull);
-            tex_formatted_warning("process lib", "creating process failed");
+            tex_formatted_warning("lua:process", "creating process failed");
             return 0;
         }
 
@@ -627,7 +627,7 @@ static void processlib_callback(
         char *cmd_mutable  = lmt_memory_malloc(len + 1);
 
         if (! cmd_mutable) {
-            tex_formatted_warning("process lib", "out of memory");
+            tex_formatted_warning("lua:process", "out of memory");
             return 0;
         } else {
             memcpy(cmd_mutable, cmd_constant, len + 1);
@@ -645,7 +645,7 @@ static void processlib_callback(
 
         if (! nulled) {
             if (pipe(pipefd) == -1) {
-                tex_formatted_warning("process lib", "creating pipe failed");
+                tex_formatted_warning("lua:process", "creating pipe failed");
                 lmt_memory_free(cmd_mutable);
                 return 0;
             }
@@ -658,7 +658,7 @@ static void processlib_callback(
                 close(pipefd[0]);
                 close(pipefd[1]);
             }
-            tex_formatted_warning("process lib", "fork failed");
+            tex_formatted_warning("lua:process", "fork failed");
             lmt_memory_free(cmd_mutable);
             return 0;
         }
@@ -793,7 +793,7 @@ static void processlib_callback(
 
         struct pollfd *fds = lmt_memory_malloc(sizeof(struct pollfd) * count);
         if (! fds) {
-            tex_formatted_warning("process lib", "out of memory");
+            tex_formatted_warning("lua:process", "out of memory");
             lua_pop(L, 1);
             lua_pushnil(L);
             return 1;

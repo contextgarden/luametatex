@@ -44,7 +44,7 @@ static bitset *bitsetlib_aux_check_is_valid(lua_State *L, int n)
             return b;
         }
     }
-    tex_normal_warning("bitset lib", "lua <bitset> expected");
+    tex_normal_warning("lua:bitset", "lua <bitset> expected");
     return NULL;
 }
 
@@ -163,7 +163,7 @@ static int bitsetlib_aux_bitwise_op(lua_State *L, char op)
     bitset *b2 = bitsetlib_aux_check_is_valid(L, 2);
     if (b1 && b2) {
         if (b1->max != b2->max || b1->zero_based != b2->zero_based) {
-            tex_normal_warning("bitset lib", "bitsets must have equal size and indexing base for binary operations");
+            tex_normal_warning("lua:bitset", "bitsets must have equal size and indexing base for binary operations");
             return 0;
         } else {
             size_t  bytes = (b1->max + 7) / 8;

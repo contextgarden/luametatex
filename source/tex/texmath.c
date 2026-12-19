@@ -3440,7 +3440,7 @@ static int tex_math_valid_tail(halfword p, halfword type)
     if (p && node_type(p) == type) {
         return 1;
     } else {
-        tex_normal_error("tail callback mismatch", "invalid node type");
+        tex_normal_error("callback", "tail mismatch: invalid node type");
         return 0;
     }
 }

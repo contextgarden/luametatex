@@ -1556,6 +1556,116 @@ static int filelib_package_searcher_file(lua_State *L)
 
 /* */
 
+/*tex
+    Blocking cross-process advisory lock on a lockfile, so that parallel processes (for
+    instance test-suite jobs regenerating the same cache entry) can make one wait for the
+    other. The handle is kept in the registry under the filename; |file.unlock| releases it.
+*/
+
+/*tex
+    Atomic replace of |dst| by |src|: on posix |rename| replaces atomically, on windows
+    we need |MoveFileEx| with |MOVEFILE_REPLACE_EXISTING| because |_wrename| fails when
+    the target exists. Used for publishing cache files so readers never see partial files.
+*/
+
+static int filelib_replace(lua_State *L)
+{
+    const char *fromname = luaL_checkstring(L, 1);
+    const char *toname   = luaL_checkstring(L, 2);
+    int okay = 0;
+    # if defined(_WIN32)
+        LPWSTR wfrom = aux_utf8_to_wide_path(fromname);
+        LPWSTR wto   = aux_utf8_to_wide_path(toname);
+        okay = MoveFileExW(wfrom, wto, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) != 0;
+        lmt_memory_free(wfrom);
+        lmt_memory_free(wto);
+    # else
+        okay = rename(fromname, toname) == 0;
+    # endif
+    lua_pushboolean(L, okay);
+    return 1;
+}
+
+/* */
+
+static int filelib_lock(lua_State *L)
+{
+    const char *filename = luaL_checkstring(L, 1);
+    int locked = 0;
+    # if defined(_WIN32)
+        LPWSTR wname = aux_utf8_to_wide_path(filename);
+        HANDLE hFile = CreateFileW(
+            wname,
+            GENERIC_READ | GENERIC_WRITE,
+            0, /* no sharing while locked */
+            NULL,
+            OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            NULL
+        );
+        lmt_memory_free(wname);
+        if (hFile != INVALID_HANDLE_VALUE) {
+            OVERLAPPED ov;
+            memset(&ov, 0, sizeof(ov));
+            if (LockFileEx(hFile, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &ov)) {
+                lua_pushstring(L, filename);
+                lua_pushlightuserdata(L, (void *) hFile);
+                lua_settable(L, LUA_REGISTRYINDEX);
+                locked = 1;
+            } else {
+                CloseHandle(hFile);
+            }
+        }
+    # else
+        int fd = open(filename, O_RDWR | O_CREAT, 0666);
+        if (fd != -1) {
+            if (lockf(fd, F_LOCK, 0) == 0) { /* blocks until the other process unlocks */
+                lua_pushstring(L, filename);
+                lua_pushlightuserdata(L, (void *) (intptr_t) fd);
+                lua_settable(L, LUA_REGISTRYINDEX);
+                locked = 1;
+            } else {
+                close(fd);
+            }
+        }
+    # endif
+    lua_pushboolean(L, locked);
+    return 1;
+}
+
+static int filelib_unlock(lua_State *L)
+{
+    const char *filename = luaL_checkstring(L, 1);
+    int unlocked = 0;
+    lua_pushstring(L, filename);
+    lua_gettable(L, LUA_REGISTRYINDEX);
+    void *h = lua_touserdata(L, -1);
+    lua_pushstring(L, filename);
+    lua_pushnil(L);
+    lua_settable(L, LUA_REGISTRYINDEX);
+    lua_pop(L, 1);
+    if (h) {
+        # if defined(_WIN32)
+            OVERLAPPED ov;
+            memset(&ov, 0, sizeof(ov));
+            if (UnlockFileEx((HANDLE) h, 0, 1, 0, &ov)) {
+                unlocked = 1;
+            }
+            CloseHandle((HANDLE) h);
+        # else
+            int fd = (int) (intptr_t) h;
+            if (lockf(fd, F_ULOCK, 0) == 0) {
+                unlocked = 1;
+            }
+            close(fd);
+        # endif
+    }
+    lua_pushboolean(L, unlocked);
+    return 1;
+}
+
+/* */
+
 static int filelib_isready(lua_State *L)
 {
     const char *filename = luaL_checkstring(L, 1);
@@ -1624,6 +1734,9 @@ static const struct luaL_Reg filelib_function_list[] = {
     { "isreadabledir",   filelib_isreadabledir     }, /* security */
     { "isreadablefile",  filelib_isreadablefile    }, /* security */
     { "isready",         filelib_isready           },
+    { "replace",         filelib_replace           },
+    { "lock",            filelib_lock              },
+    { "unlock",          filelib_unlock            },
     /* */
     { "lessweird",       filelib_lessweird         },
     { "moreweird",       filelib_moreweird         },

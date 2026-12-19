@@ -1099,7 +1099,7 @@ static void tex_aux_set_glyph_expansion(halfword p, int ratio)
                 break;
             }
         default:
-            tex_normal_error("font expansion", "invalid node type");
+            tex_normal_error("fonts", "expansion: invalid node type");
             break;
     }
 }

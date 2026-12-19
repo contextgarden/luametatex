@@ -62,7 +62,7 @@ sparse_state_info lmt_sparse_state = {
 
 void *sa_fatal_error(void)
 {
-    tex_normal_error("sa tree","unable to allocate memory");
+    tex_normal_error("lua:sparse","unable to allocate memory");
     return NULL;
 }
 
