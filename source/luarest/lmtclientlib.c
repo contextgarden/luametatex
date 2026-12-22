@@ -404,6 +404,12 @@ static inline void clientlib_aux_reset(http_request_data *data)
 
     # include <dlfcn.h>
     # include <strings.h>
+    # include <sys/types.h>
+    # include <sys/socket.h>
+    # include <netdb.h>
+    # include <netinet/in.h>
+    # include <unistd.h>
+    # include <errno.h>
 
     typedef void*       (*fn_curl_easy_init)      (void);
     typedef void        (*fn_curl_easy_cleanup)   (void*);
@@ -592,6 +598,388 @@ static inline void clientlib_aux_reset(http_request_data *data)
         return total;
     }
 
+    /*tex
+
+        Fallback for when libcurl cannot be dlopen'ed, e.g. in a static musl binary where dlopen
+        of shared libraries is impossible: a minimal plain-http client on raw sockets (the same
+        approach as in the built-in http server). Plain http only; https still needs libcurl. We
+        send "Connection: close" and read the raw response to EOF, then split headers and body,
+        handling Content-Length and chunked transfer encoding.
+
+        The next code is made by Mistral 5 and basically only used by the installer but should
+        also work for simple requests during runs. If you want the real deal and also be able to
+        load libraries, you need to compile yourself. We can't distribute for all old linux
+        systems and assume users update anyway.
+
+    */
+
+    typedef struct {
+        char host[256];
+        char port[8];
+        char path[2048];
+        int  is_https;
+    } builtin_url;
+
+    static int builtin_parse_url(const char *url, builtin_url *u, char **errormessage)
+    {
+        const char *p = url;
+        if (strncasecmp(p, "http://", 7) == 0) {
+            u->is_https = 0;
+            p += 7;
+        } else if (strncasecmp(p, "https://", 8) == 0) {
+            u->is_https = 1;
+            p += 8;
+        } else {
+            *errormessage = lmt_memory_strdup("only http(s) urls are supported");
+            return 0;
+        }
+        const char *slash   = strchr(p, '/');
+        const char *colon   = strchr(p, ':');
+        const char *hostend = slash ? slash : (p + strlen(p));
+        if (colon && colon < hostend) {
+            size_t h = (size_t) (colon - p);
+            size_t n = (size_t) (hostend - colon - 1);
+            if (h == 0 || h >= sizeof(u->host) || n == 0 || n >= sizeof(u->port)) {
+                *errormessage = lmt_memory_strdup("invalid host or port in url");
+                return 0;
+            }
+            memcpy(u->host, p, h);       u->host[h] = 0;
+            memcpy(u->port, colon + 1, n); u->port[n] = 0;
+        } else {
+            size_t h = (size_t) (hostend - p);
+            if (h == 0 || h >= sizeof(u->host)) {
+                *errormessage = lmt_memory_strdup("invalid host in url");
+                return 0;
+            }
+            memcpy(u->host, p, h); u->host[h] = 0;
+            strcpy(u->port, u->is_https ? "443" : "80");
+        }
+        if (slash) {
+            if (strlen(slash) >= sizeof(u->path)) {
+                *errormessage = lmt_memory_strdup("path in url is too long");
+                return 0;
+            }
+            strcpy(u->path, slash);
+        } else {
+            strcpy(u->path, "/");
+        }
+        return 1;
+    }
+
+    static int builtin_send_all(int fd, const char *data, size_t length)
+    {
+        while (length > 0) {
+            ssize_t n = send(fd, data, length, MSG_NOSIGNAL);
+            if (n <= 0) {
+                return 0;
+            }
+            data   += n;
+            length -= (size_t) n;
+        }
+        return 1;
+    }
+
+    static int builtin_header_value(const char *headers, size_t headers_length, const char *name, const char **value, size_t *value_length)
+    {
+        size_t name_length = strlen(name);
+        const char *p = headers;
+        const char *end = headers + headers_length;
+        while (p < end) {
+            const char *eol = memchr(p, '\n', (size_t) (end - p));
+            if (! eol) {
+                eol = end;
+            }
+            if ((size_t) (eol - p) > name_length && strncasecmp(p, name, name_length) == 0 && p[name_length] == ':') {
+                const char *v = p + name_length + 1;
+                const char *ve = eol;
+                while (v < ve && (*v == ' ' || *v == '\t')) {
+                    v++;
+                }
+                while (ve > v && (ve[-1] == '\r' || ve[-1] == ' ' || ve[-1] == '\t')) {
+                    ve--;
+                }
+                *value = v;
+                *value_length = (size_t) (ve - v);
+                return 1;
+            }
+            p = eol + 1;
+        }
+        return 0;
+    }
+
+    static int builtin_http_request(
+        http_request_data  *data,
+        luaL_Buffer        *buffer,
+        int                *status_code,
+        char              **errormessage
+    )
+    {
+        builtin_url u;
+        if (! builtin_parse_url(data->url, &u, errormessage)) {
+            return 0;
+        }
+        if (u.is_https) {
+            *errormessage = lmt_memory_strdup("https requires libcurl, which is not available in this binary");
+            return 0;
+        }
+
+        struct addrinfo hints;
+        memset(&hints, 0, sizeof(hints));
+        hints.ai_family   = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+
+        struct addrinfo *addresses = NULL;
+        if (getaddrinfo(u.host, u.port, &hints, &addresses) != 0 || ! addresses) {
+            *errormessage = lmt_memory_strdup("resolving the host failed");
+            return 0;
+        }
+
+        int fd = -1;
+        for (struct addrinfo *ai = addresses; ai; ai = ai->ai_next) {
+            fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+            if (fd < 0) {
+                continue;
+            }
+            if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) {
+                break;
+            }
+            close(fd);
+            fd = -1;
+        }
+        freeaddrinfo(addresses);
+
+        if (fd < 0) {
+            *errormessage = lmt_memory_strdup("connecting to the host failed");
+            return 0;
+        }
+
+        if (data->timeout > 0) {
+            struct timeval tv;
+            tv.tv_sec  = data->timeout;
+            tv.tv_usec = 0;
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        }
+
+        char request[4096];
+        int n = snprintf(request, sizeof(request),
+            "%s %s HTTP/1.1\r\n"
+            "Host: %s:%s\r\n"
+            "User-Agent: luametatex\r\n"
+            "Accept: */*\r\n"
+            "Connection: close\r\n",
+            data->method, u.path, u.host, u.port
+        );
+        if (n < 0 || (size_t) n >= sizeof(request)) {
+            close(fd);
+            *errormessage = lmt_memory_strdup("building the request failed");
+            return 0;
+        }
+        size_t request_length = (size_t) n;
+        if (data->headers) {
+            for (int i = 0; data->headers[i]; i++) {
+                size_t hl = strlen(data->headers[i]);
+                if (request_length + hl + 2 > sizeof(request)) {
+                    close(fd);
+                    *errormessage = lmt_memory_strdup("request headers do not fit");
+                    return 0;
+                }
+                memcpy(request + request_length, data->headers[i], hl);
+                request_length += hl;
+                request[request_length++] = '\r';
+                request[request_length++] = '\n';
+            }
+        }
+        if (data->body && data->length > 0) {
+            char cl[64];
+            int m = snprintf(cl, sizeof(cl), "Content-Length: %zu\r\n", data->length);
+            if (m < 0 || request_length + (size_t) m + 2 > sizeof(request)) {
+                close(fd);
+                *errormessage = lmt_memory_strdup("request headers do not fit");
+                return 0;
+            }
+            memcpy(request + request_length, cl, (size_t) m);
+            request_length += (size_t) m;
+        }
+        request[request_length++] = '\r';
+        request[request_length++] = '\n';
+
+        int ok = builtin_send_all(fd, request, request_length)
+              && (! data->body || data->length == 0 || builtin_send_all(fd, data->body, data->length));
+        if (! ok) {
+            close(fd);
+            *errormessage = lmt_memory_strdup("sending the request failed");
+            return 0;
+        }
+
+        /* read the raw response to EOF (we asked for Connection: close) */
+
+        size_t raw_capacity = 65536;
+        size_t raw_length   = 0;
+        char  *raw          = (char *) lmt_memory_malloc(raw_capacity);
+        if (! raw) {
+            close(fd);
+            *errormessage = lmt_memory_strdup("out of memory");
+            return 0;
+        }
+        for (;;) {
+            if (raw_length == raw_capacity) {
+                if (raw_capacity > data->maxsize + 65536) {
+                    lmt_memory_free(raw);
+                    close(fd);
+                    *errormessage = lmt_memory_strdup("response body exceeded size limit");
+                    return 0;
+                }
+                raw_capacity *= 2;
+                char *grown = (char *) lmt_memory_realloc(raw, raw_capacity);
+                if (! grown) {
+                    lmt_memory_free(raw);
+                    close(fd);
+                    *errormessage = lmt_memory_strdup("out of memory");
+                    return 0;
+                }
+                raw = grown;
+            }
+            ssize_t r = recv(fd, raw + raw_length, raw_capacity - raw_length, 0);
+            if (r < 0) {
+                lmt_memory_free(raw);
+                close(fd);
+                *errormessage = lmt_memory_strdup("receiving the response failed");
+                return 0;
+            }
+            if (r == 0) {
+                break;
+            }
+            raw_length += (size_t) r;
+        }
+        close(fd);
+
+        /* split headers and body */
+
+        char *header_end = NULL;
+        for (size_t i = 0; i + 3 < raw_length; i++) {
+            if (raw[i] == '\r' && raw[i+1] == '\n' && raw[i+2] == '\r' && raw[i+3] == '\n') {
+                header_end = raw + i + 4;
+                break;
+            }
+            if (raw[i] == '\n' && raw[i+1] == '\n') {
+                header_end = raw + i + 2;
+                break;
+            }
+        }
+        if (! header_end) {
+            lmt_memory_free(raw);
+            *errormessage = lmt_memory_strdup("invalid http response (no header end)");
+            return 0;
+        }
+        size_t headers_length = (size_t) (header_end - raw);
+        if (raw_length < 12 || strncmp(raw, "HTTP/", 5) != 0) {
+            lmt_memory_free(raw);
+            *errormessage = lmt_memory_strdup("invalid http response (no status line)");
+            return 0;
+        }
+        int status = 0;
+        {
+            const char *sp = memchr(raw, ' ', headers_length);
+            if (sp) {
+                status = atoi(sp + 1);
+            }
+        }
+        if (status <= 0) {
+            lmt_memory_free(raw);
+            *errormessage = lmt_memory_strdup("invalid http status line");
+            return 0;
+        }
+        *status_code = status;
+
+        const char *body_start = header_end;
+        size_t      body_length = raw_length - headers_length;
+
+        const char *value = NULL;
+        size_t      value_length = 0;
+        int         chunked = 0;
+        unsigned long long content_length = 0;
+        int         have_content_length = 0;
+        if (builtin_header_value(raw, headers_length, "Transfer-Encoding", &value, &value_length)) {
+            if (value_length >= 7 && strncasecmp(value, "chunked", 7) == 0) {
+                chunked = 1;
+            }
+        }
+        if (! chunked && builtin_header_value(raw, headers_length, "Content-Length", &value, &value_length)) {
+            char tmp[32];
+            size_t n = value_length < sizeof(tmp) - 1 ? value_length : sizeof(tmp) - 1;
+            memcpy(tmp, value, n);
+            tmp[n] = 0;
+            content_length = strtoull(tmp, NULL, 10);
+            have_content_length = 1;
+        }
+
+        if (have_content_length && content_length > (unsigned long long) data->maxsize) {
+            lmt_memory_free(raw);
+            *errormessage = lmt_memory_strdup("response body exceeded size limit");
+            return 0;
+        }
+
+        if (chunked) {
+            /* decode chunked body into the lua buffer */
+            size_t pos = 0;
+            size_t total = body_length;
+            const char *b = body_start;
+            int failed = 0;
+            for (;;) {
+                /* chunk size line */
+                size_t line_end = pos;
+                while (line_end < total && !(b[line_end] == '\r' && line_end + 1 < total && b[line_end+1] == '\n')) {
+                    line_end++;
+                }
+                if (line_end >= total) {
+                    failed = 1;
+                    break;
+                }
+                char sz[32];
+                size_t sn = line_end - pos;
+                if (sn == 0 || sn >= sizeof(sz)) {
+                    failed = 1;
+                    break;
+                }
+                memcpy(sz, b + pos, sn);
+                sz[sn] = 0;
+                unsigned long long chunk_size = strtoull(sz, NULL, 16);
+                pos = line_end + 2;
+                if (chunk_size == 0) {
+                    break; /* trailers until empty line are ignored */
+                }
+                if (pos + chunk_size > total) {
+                    failed = 1;
+                    break;
+                }
+                luaL_addlstring(buffer, b + pos, chunk_size);
+                pos += chunk_size + 2; /* skip data and trailing CRLF */
+                if (pos > total) {
+                    failed = 1;
+                    break;
+                }
+            }
+            lmt_memory_free(raw);
+            if (failed) {
+                *errormessage = lmt_memory_strdup("invalid chunked http response");
+                return 0;
+            }
+        } else if (have_content_length) {
+            if (content_length > body_length) {
+                lmt_memory_free(raw);
+                *errormessage = lmt_memory_strdup("truncated http response");
+                return 0;
+            }
+            luaL_addlstring(buffer, body_start, (size_t) content_length);
+            lmt_memory_free(raw);
+        } else {
+            luaL_addlstring(buffer, body_start, body_length);
+            lmt_memory_free(raw);
+        }
+        return 1;
+    }
+
     static int clientlib_aux_http_request(
         http_request_data  *data,
         luaL_Buffer        *buffer,
@@ -600,8 +988,7 @@ static inline void clientlib_aux_reset(http_request_data *data)
     )
     {
         if (! clientlib_aux_curl_loaded()) {
-            *errormessage = lmt_memory_strdup("libcurl is not available on this system");
-            return 0;
+            return builtin_http_request(data, buffer, status_code, errormessage);
         }
 
         void *curl = curl_easy_init();
@@ -719,7 +1106,10 @@ static inline void clientlib_aux_reset(http_request_data *data)
 
     static int clientlib_aux_supported(void)
     {
-        return clientlib_aux_curl_loaded();
+        /*tex On posix we always have the builtin plain-http fallback (e.g. for static
+            musl binaries where dlopen of libcurl is impossible), so http is supported
+            even when libcurl cannot be loaded; https still needs libcurl. */
+        return 1;
     }
 
 # endif
